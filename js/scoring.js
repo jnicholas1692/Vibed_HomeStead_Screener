@@ -329,7 +329,7 @@ function summaryText(parcel, s) {
   if (site.roads) lines.push(`Road access (OpenStreetMap, not proof of legal access): nearest road ${roadText(site.roads.nearest)}; nearest paved public road ${site.roads.nearestPublicPaved ? roadText(site.roads.nearestPublicPaved) : `none within ${distanceText(Math.round(site.roads.searchedMeters * 3.28084))}`}`);
   if (site.climate || site.solar) lines.push(`Climate and solar (10-year model data): ${climateSummaryText(site.climate, site.solar)}`);
   if (site.soilDetails) lines.push(`Soil details: ${soilSummaryText(site.soilDetails)}`);
-  if (site.hardiness) lines.push(`Plant hardiness zone: ${hardinessText(site.hardiness).replace("Zone ", "")} lowest winter temperature, by ZIP ${site.hardiness.zip} (USDA ${site.hardiness.vintage} map)`);
+  if (site.hardiness) lines.push(`Plant hardiness zone: ${hardinessText(site.hardiness).replace("Zone ", "")} lowest winter temperature, by ${site.hardiness.zip ? `ZIP ${site.hardiness.zip}` : "map location"} (USDA ${site.hardiness.vintage} map)`);
   if (site.hazards) {
     const high = highHazards(site.hazards);
     lines.push(`Natural hazards (FEMA, area-wide): overall ${site.hazards.overall.toLowerCase()}; high or very high: ${high.length ? high.join(", ") : "none"}`);
@@ -394,14 +394,24 @@ function roadSourceKey(roads) {
   return roads && roads.source === "tiger" ? "roadsTiger" : roads && roads.source === "osrm" ? "roadsOsrm" : "roads";
 }
 
+// True when this part of the report came from its backup source. Most are listed in site.backups; the tax rate and the
+// pieces of More conditions and Texas details carry the mark themselves.
+function cameFromBackup(key, site) {
+  const { backups = {}, taxRate, more, texas } = site || {};
+  const marked = { taxRate, drought: more && more.drought, power: more && more.wind, txSchool: texas && texas.schoolDistrict };
+  return Boolean(backups[key] || (marked[key] && marked[key].backup));
+}
+const activeSourceKey = (key, site) => (cameFromBackup(key, site) && DATA_SOURCES[`${key}Backup`] ? `${key}Backup` : key);
+
 function sourceVintage(key, site) {
   site = site || {};
   const info = DATA_SOURCES[key];
   if (!info) return "";
+  key = key.replace(/Backup$/, "");   // a backup's answer carries its date in the same place
   if (key === "internet" && site.internet && site.internet.vintage) return `FCC data from ${site.internet.vintage}`;
   if (key === "hardiness" && site.hardiness && site.hardiness.vintage) return `USDA ${site.hardiness.vintage} map`;
   if (key === "taxRate" && site.taxRate && site.taxRate.year) return `ACS ${site.taxRate.year} 5-year estimates`;
-  if (key === "climate" && site.climate && site.climate.years) return `${site.climate.years} years of daily model data`;
+  if (key === "climate" && site.climate && site.climate.years) return `${site.climate.years} years of daily model data${cameFromBackup("climate", site) ? " on a grid about 50 km wide" : ""}`;
   return info.vintage;
 }
 
@@ -458,7 +468,7 @@ function sourceKeysUsed(parcel) {
     if (ok("edwards")) used.push("txEdwards");
     if ((tx.maternal && ok("maternal")) || (tx.neonatal && ok("neonatal"))) used.push("txMaternal");
   }
-  return used;
+  return used.map((key) => activeSourceKey(key, site));
 }
 
 // The block that ends the copied summary.
@@ -480,7 +490,8 @@ function comparisonSourceKeys(items) {
 
 // "2 ft 8 in" style depth for the compare table and summary; null when the survey lists none.
 function depthText(inches) {
-  if (inches == null) return "none listed";
+  if (inches === undefined) return "not known";   // never answered, which is not the same as "none"
+  if (inches === null) return "none listed";
   return inches >= 24 ? `${Math.round(inches / 12 * 10) / 10} ft` : `${inches} in`;
 }
 
@@ -506,7 +517,7 @@ function climateSummaryText(climate, solar) {
       ? `last spring freeze about ${climate.lastSpringFreeze}, first fall freeze about ${climate.firstFallFreeze || "none"}, ${climate.frostFreeDays} frost-free days`
       : "no freezes most years");
     parts.push(`${climate.daysOver100F} days a year over 100 F`);
-    parts.push(`${climate.snowInchesPerYear} in of snow a year`);
+    if (climate.snowInchesPerYear != null) parts.push(`${climate.snowInchesPerYear} in of snow a year`);
   }
   if (solar) parts.push(`${solar.sunHoursPerDay} full-sun hours a day on average (${solar.worstMonth.name} lowest at ${solar.worstMonth.value})`);
   return parts.join("; ");
@@ -655,7 +666,7 @@ function buildComparison(items, s) {
   row("First fall freeze (average)", climates.map(() => null), climateText((c) => c.firstFallFreeze || "none"));
   row("Frost-free days", climates.map((c) => (c ? c.frostFreeDays : null)), climateText((c) => String(c.frostFreeDays)), "larger");
   row("Days over 100 F per year", climates.map((c) => (c ? c.daysOver100F : null)), climateText((c) => String(c.daysOver100F)), "smaller");
-  row("Snow per year", climates.map(() => null), climateText((c) => `${c.snowInchesPerYear} in`));
+  row("Snow per year", climates.map(() => null), climateText((c) => (c.snowInchesPerYear == null ? "?" : `${c.snowInchesPerYear} in`)));
   const solars = items.map((it) => site(it).solar);
   row("Solar: full-sun hours per day", solars.map((v) => (v ? v.sunHoursPerDay : null)),
     solars.map((v) => (v === undefined ? "not looked up" : v === null ? "no data" : `${v.sunHoursPerDay}`)), "larger");

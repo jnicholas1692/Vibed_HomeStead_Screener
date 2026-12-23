@@ -15,8 +15,10 @@ Needs Python 3.9+ and Playwright:
 
 Run from the project folder:
     python test_site.py            (add --headed to watch the browser)
+    python test_site.py --part main    and    python test_site.py --part rest
+                                   (the same checks in two halves, which can run at the same time)
 
-It serves the site itself on http://127.0.0.1:8765, so that port must be free.
+It serves the site itself on http://127.0.0.1:8765 (8766 for --part rest), so that port must be free.
 Exits with code 1 if any check fails.
 """
 
@@ -26,14 +28,18 @@ import json
 import pathlib
 import re
 import socket
+import struct
 import sys
 import threading
+import zlib
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent
-PORT = 8765
+# --part main or --part rest runs half of the suite, on its own port, so both halves can run at the same time.
+PART = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else "all"
+PORT = 8766 if PART == "rest" else 8765
 SITE = f"http://127.0.0.1:{PORT}/"
 
 # A spot in Blanco County, Texas, used for the parcels added in the tests.
@@ -58,6 +64,7 @@ ALLOWED_HOSTS = {
     "api.census.gov", "fwspublicservices.wim.usgs.gov", "rdgdwe.sc.egov.usda.gov",
     "api.waterdata.usgs.gov", "api.weather.gov", "power.larc.nasa.gov", "echodata.epa.gov",
     "feature.geographic.texas.gov", "services.twdb.texas.gov", "gis.rrc.texas.gov", "www.fema.gov",
+    "s3.amazonaws.com", "routing.openstreetmap.de", "services8.arcgis.com", "services9.arcgis.com",
     "tigerweb.geo.census.gov", "api.censusreporter.org", "api.usa.gov", "www.arcgis.com", "services3.arcgis.com",
 }
 
@@ -146,6 +153,35 @@ def soil_reply(post_body):
     return json_reply({"Table": []})
 
 
+def solid_png(red, green, blue, size=256):
+    """A plain one-color PNG picture."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\x00" + bytes([red, green, blue]) * size) * size   # each row starts with a "no filter" byte
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def backup_reply(url):
+    """Replies from the backup sources only, for the test where every main source is down. None means "not a backup"."""
+    replies = {
+        "geo.fcc.gov/api/census/block/find": {"Block": {"FIPS": "480319501012025"}, "County": {"name": "Blanco County"}, "State": {"code": "TX"}},
+        "USA_Flood_Hazard_Reduced_Set": {"features": [feature({"FLD_ZONE": "AE", "SFHA_TF": "T", "STATIC_BFE": None})]},
+        "USA_Soils_Map_Units": {"features": [feature({"muname": "Backup clay", "drclassdcd": "Well drained", "engstafdcd": "Somewhat limited", "brockdepmin": 43})]},
+        "USA_Wetlands": {"features": []},
+        "PADUS_Public_Access": {"features": [feature({"Unit_Nm": "Backup State Park", "MngNm_Desc": "State Park", "DesTp_Desc": "State Park", "Pub_Access": "OA", "GIS_Acres": 500})]},
+        "NBAM_Omnibus_v4b_Living_Atlas_gdb_View/FeatureServer/4": {"features": [feature({"GEOID": "480319501012025"})]},
+        "NBAM_Omnibus_v4b_Living_Atlas_gdb_View/FeatureServer/5": {"features": [feature({"ProviderName": "Backup Fiber", "TechCode": 50, "DownSpeed": 300, "UpSpeed": 75})]},
+        "USDS_2023_Plant_Hardiness_Zones": {"features": [feature({"full_zone": "8", "trange": "10 to 20"})]},
+        "routing.openstreetmap.de": {"code": "Ok", "routes": [{"distance": 16093.44, "duration": 900}]},
+        "photon.komoot.io/reverse": {"features": [{"geometry": {"coordinates": [LON, LAT + 0.1]}, "properties": {"osm_key": "shop", "osm_value": "supermarket", "name": "Backup Grocery"}}]
+                                     if "supermarket" in url else []},
+        "photon.komoot.io/api": {"features": []},
+    }
+    if "elevation-tiles-prod" in url:   # a tile that is 366 m high everywhere
+        return {"status": 200, "content_type": "image/png", "body": solid_png(129, 110, 0), "headers": {"Access-Control-Allow-Origin": "*"}}
+    return next((json_reply(data) for part, data in replies.items() if part in url), None)
+
+
 def fake_service(url, post_body, mode):
     """Returns the fake reply for one outside request, or None to let it through (only for unpkg)."""
     host = urlparse(url).hostname or ""
@@ -153,7 +189,11 @@ def fake_service(url, post_body, mode):
         return None
     if host.endswith("tile.openstreetmap.org"):
         return {"status": 200, "content_type": "image/png", "body": BLANK_PNG}
-    if mode == "all_fail":
+    if mode == "backups":
+        reply = backup_reply(url)
+        if reply:
+            return reply
+    if mode in ("all_fail", "backups"):
         # Every data service is down. The geocoder is a script tag, so it fails as a script would.
         return {"status": 503, "content_type": "text/plain", "body": "Service unavailable"}
 
@@ -174,7 +214,7 @@ def fake_service(url, post_body, mode):
         if "ranch road 165" in query.get("q", [""])[0].lower():   # a street it knows, with no house number
             return json_reply([{"lat": str(LAT), "lon": str(LON), "name": "Ranch Road 165", "address": {"road": "Ranch Road 165"}, "display_name": "Ranch Road 165, Blanco, Texas"}])
         return json_reply([])
-    if host == "photon.komoot.io":
+    if host == "photon.komoot.io" and "/api" in url:   # address suggestions; its nearby-place search is down here
         return json_reply({"features": [{
             "geometry": {"coordinates": [LON, LAT]},
             "properties": {"countrycode": "US", "housenumber": "100", "street": "Main Street",
@@ -639,7 +679,8 @@ def test_people_and_crime(b):
     wait_for_report(page)
     asked = {urlparse(u).hostname for u in b.requests[seen:]}
     check("Refresh data asks the FBI once a key is set", "api.usa.gov" in asked, str(sorted(asked)))
-    check("Refresh data does not ask Census Reporter again", "api.censusreporter.org" not in asked)
+    # Table B01003 (population) is only in the people request; the missing tax rate may ask Census Reporter for its own tables.
+    check("Refresh data does not ask for the people figures again", not any("B01003" in u for u in b.requests[seen:]))
     detail = page.text_content("#detail")
     check("the county sheriff is named", "Blanco County Sheriff's Office" in detail)
     check("violent crime: 12 offenses, 126.1 per 100,000, with Texas and US", re.search(r"Violent crime\s*12\s*126\.1\s*360\s*336", detail) is not None,
@@ -681,7 +722,7 @@ def test_family_needs(b):
     wait_for_report(page)
     asked = {urlparse(u).hostname for u in b.requests[seen:]}
     check("Refresh data asks the DSHS designation map", {"www.arcgis.com", "services3.arcgis.com"} <= asked, str(sorted(asked)))
-    check("Refresh data does not ask the flood map or Census Reporter again", not ({"hazards.fema.gov", "api.censusreporter.org"} & asked), str(sorted(asked)))
+    check("Refresh data does not ask the flood map or the people figures again", "hazards.fema.gov" not in asked and not any("B01003" in u for u in b.requests[seen:]), str(sorted(asked)))
     detail = page.text_content("#detail")
     check("the Family needs section appears", "Family needs" in detail)
     family = page.text_content("details[data-group=community] .rgroup-body")
@@ -1144,6 +1185,36 @@ def test_everything_down(playwright, headed):
     b.close()
 
 
+def test_backup_sources(playwright, headed):
+    section("Every main source is down, and the backups answer")
+    b = Browser(playwright, mode="backups", headed=headed)
+    page = b.page
+    add_parcel(page, name="Backup test")
+    wait_for_report(page, timeout=60000)
+    detail = page.text_content("#detail")
+    site = page.evaluate("() => parcels.find((p) => p.name === 'Backup test').site")
+    check("the flood zone comes from the backup", site.get("floodZone") == "AE")
+    check("elevation comes from the backup", "1200.8 ft" in detail)
+    check("soil and septic come from the backup", "Backup clay" in detail and site.get("septicRating") == "Somewhat limited")
+    check("an unknown water table is not shown as none", "Seasonal water tablenot known" in re.sub(r"\s+", " ", detail).replace("table not", "tablenot"))
+    check("internet comes from the backup", "Backup Fiber" in detail)
+    check("public land comes from the backup", "Backup State Park" in detail)
+    check("nearby places come from the backup, with a drive time", "Backup Grocery" in detail and site["places"]["grocery"].get("driveMin") == 15)
+    check("the county comes from the backup", "Blanco County, TX" in detail)
+    check("a whole hardiness zone shows without a ZIP", "Zone 8 (10 to 20 F)" in detail and "ZIP null" not in detail and "whole zone only" in detail)
+    note = page.text_content("#detail .backup-note")
+    check("the report says how many parts came from a backup", re.search(r"\d+ parts of this report came from a backup source", note) is not None, note[:200])
+    tip = page.get_attribute("#detail .backup-note [data-tip]", "data-tip") or ""
+    check("the note's More label says what is different", "Flood zone:" in tip and "can lag FEMA" in tip, tip[:200])
+    check("the source list names the backups", "Esri's copy of FEMA's National Flood Hazard Layer" in detail and "Photon search service" in detail)
+    failed_note = page.evaluate("() => [...document.querySelectorAll('#detail .notice')].map((n) => n.textContent).find((t) => t.includes('Some lookups failed')) || ''")
+    check("parts filled by a backup are not listed as failed", not any(f"{name}:" in failed_note for name in ["Flood", "Soil", "Terrain", "Nearby", "Internet"]), failed_note[:250])
+    others = {urlparse(u).hostname for u in b.requests} - ALLOWED_HOSTS
+    check("only the expected hosts are asked", not others, str(others))
+    check("the page threw no JavaScript errors", b.page_errors == [], "; ".join(b.page_errors))
+    b.close()
+
+
 def test_phone_width(playwright, headed):
     section("Phone width")
     b = Browser(playwright, headed=headed, viewport={"width": 375, "height": 812}, touch=True)
@@ -1198,21 +1269,22 @@ def main():
     print(f"Serving {ROOT} at {SITE}")
     try:
         with sync_playwright() as playwright:
-            b = Browser(playwright, headed=headed)
+            b = Browser(playwright, headed=headed) if PART != "rest" else None
             # These run in order on one browser profile: settings first, so the Census key is set
             # before the parcel is looked up.
             for test in [test_page_and_footer, test_static_hover_help, test_settings, test_sliders_and_uses, test_criteria, test_add_errors,
                          test_address_suggestions, test_full_report, test_road_backup_and_refresh, test_people_and_crime, test_family_needs, test_texas_tax_and_exemptions,
                          test_criteria_order_shows, test_export,
-                         test_demo_list_compare, test_list_columns_sort_filter, test_clear_data]:
+                         test_demo_list_compare, test_list_columns_sort_filter, test_clear_data] if b else []:
                 try:
                     test(b)
                 except Exception as error:   # one broken test should not hide the results of the rest
                     check(f"{test.__name__} ran to the end", False, f"{type(error).__name__}: {error}".splitlines()[0])
                     for dialog in ["dlg-detail", "dlg-add", "dlg-criteria", "dlg-compare"]:
                         b.page.evaluate(f"() => document.getElementById('{dialog}').open && document.getElementById('{dialog}').close()")
-            b.close()
-            for test in [test_everything_down, test_phone_width]:
+            if b:
+                b.close()
+            for test in [test_everything_down, test_backup_sources, test_phone_width] if PART != "main" else []:
                 try:
                     test(playwright, headed)
                 except Exception as error:
