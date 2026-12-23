@@ -2,7 +2,7 @@
 
 // The version shown in the page footer and the day it was released. Change both with every release,
 // along with "version" in package.json and the README version history (tests/version.test.js checks they agree).
-const APP_VERSION = "2.15.1";
+const APP_VERSION = "2.16.0";
 const APP_UPDATED = "2026-12-23";   // year-month-day
 
 // Where sources.js keeps which map server worked last and which are resting (Clear data erases it too).
@@ -306,10 +306,6 @@ const AIRPORT_PRESETS = [
   { name: "Washington National (DCA)", lat: 38.8512, lon: -77.0402 },
   { name: "Wichita (ICT)", lat: 37.6499, lon: -97.4331 },
 ];
-
-// Two-letter codes, used to tell counties with the same name apart (there are 31 Washington Counties).
-const US_STATE_CODES = new Set(("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND "
-  + "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR VI GU AS MP").split(" "));
 
 // Where every piece of data in a report comes from. The detail window, the printout, the copied summary and the compare table
 // all read this one table, so the wording and links stay the same everywhere. `vintage` says how old the data is; where the
