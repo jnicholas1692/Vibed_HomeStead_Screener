@@ -1,6 +1,6 @@
 # Homestead Land Screener
 
-**An exercise in directing AI to build a working project.** I set the goals and tested the results; an AI assistant (Claude) wrote the code. The result is a real tool I use to compare land.
+**It began purely as an experiment in directing AI to build a working project. It has become a tool my family needs, to help us find a potential home where we can put down roots.** I set the goals and test the results; an AI assistant (Claude) writes the code.
 
 **Live site:** https://jnicholas1692.github.io/Vibed_HomeStead_Screener/
 
@@ -12,7 +12,9 @@ It is a plain website: HTML, CSS and JavaScript with no build step and no server
 
 ## About this project
 
-I started this to see how far a working tool can get when the person in charge directs the work instead of writing the code. The land search is real: I am looking for about 10 acres in central Texas, so the tool has to give answers I can use.
+What was once purely an experiment turned into something we needed. I started it to see how far a working tool can get when the person in charge directs the work instead of writing the code. Then it became part of my family's search for a potential home, a place to put down roots.
+
+We are looking for about 10 acres in central Texas. The questions the tool answers are the ones we have to ask about each property: whether it floods, whether the soil will take a septic system, how far the hospital and the schools are, and what it might cost each month. That raised the bar for the project, because a wrong answer now matters to us.
 
 How the work is divided:
 
@@ -27,7 +29,7 @@ The project's history is part of the exercise, and you can read it here:
 - [`CLAUDE.md`](CLAUDE.md) is the brief the AI reads at the start of each session: the rules it must follow and what earlier sessions learned.
 - The [version history](#version-history) below and the commits show how it grew, one request at a time.
 
-It is a learning project, not a finished product or professional advice.
+It is still a learning project, not a finished product or professional advice, even though we rely on it to narrow our search.
 
 - The data comes from free public sources and can be wrong, out of date or missing. Treat every result as a starting point and check it with the county, the surveyor, the lender and the agencies named in each report section before you rely on it.
 - Some of those free services are slow, busy or change without notice, so a lookup that fails today may work tomorrow.
@@ -160,6 +162,7 @@ Add `--headed` to watch the browser. Passing tests cannot prove a real service s
 - **v2.0.2** The main page links to the GitHub repository
 - **v2.1.0** Hover explanations on every data point and Settings option; hunting removed; a Texas details section (parcel record, groundwater district, school district, wells, pipelines, oil and gas, Edwards zone) shown only for Texas parcels; a More local conditions section (county profile, drought, weather alerts, wind, facilities); report grouped into collapsible categories. 133 unit tests.
 - **v2.2.0** A Get a free Census API key link right under the key box in Settings; the page footer shows the version and the date of the last update. 136 unit tests.
+- **v2.14.0** A progress bar across the top of a report while its data is looked up: how many lookups have finished, the percent, and a bar that stays in view as you scroll and goes away when they are done (not printed). The README tells how the experiment became a tool for a family's home search. 211 unit tests, 289 browser checks.
 - **v2.13.0** Easier to print and read: each report section's note is now a short line, with the full explanation on a More label you hover over or tap; a printed comparison fits the page with every column whole; a printed report leaves out the per-section Source lines (the list at the end names them all), sets values side by side and lists sources in two columns. On test data a report went from 10 pages to 7 and a comparison of three from 4 pages to 2. 211 unit tests, 282 browser checks.
 - **v2.12.0** Addresses copied from listings are found more often and placed more honestly: odd spaces, line breaks and site names are cleaned off; TBD, 0, Lot and Tract are understood; every answer's street is checked, because the Census sometimes answered with another street; OpenStreetMap's Nominatim is the backup. A spot found only by its street gets an Approximate location notice in its report. A street not found adds nothing and opens the map at its ZIP or town to pick the spot. 211 unit tests, 277 browser checks.
 - **v2.11.0** A row of jump buttons under the report's buttons, one for each section shown plus Data sources and Your notes, that scrolls to the section and opens its category if closed; not printed, and one sideways-scrolling line on narrow screens. When crime figures fail, the report now says why (the key's hourly limit, the FBI's service down or slow), and the year before is also tried when the FBI's service does not answer at all. 200 unit tests, 274 browser checks.
