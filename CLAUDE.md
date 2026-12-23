@@ -1,6 +1,6 @@
 # Homestead Land Screener — project brief for Claude Code
 
-Owner: Jason Nicholas. Current version: **v2.15.0**. Read this first, then `README.md` (features, data sources, version history) and `SPEC.md` (numbered requirements R1–R88, scoring rules, architecture).
+Owner: Jason Nicholas. Current version: **v2.15.1**. Read this first, then `README.md` (features, data sources, version history) and `SPEC.md` (numbered requirements R1–R88, scoring rules, architecture).
 
 ## What it is
 A browser-only static site that scores rural land parcels from free public data. The first buyer (the owner) is looking for about 10 acres in central Texas within 2 hours of the San Antonio or Austin airports, but it works anywhere in the US. No backend, no accounts, no API keys, no build step. Data is saved in the browser (localStorage).
@@ -53,13 +53,13 @@ TxGIO parcels (identify request; fields: PROP_ID, LEGAL_AREA, GIS_AREA, LAND/IMP
 
 ## Testing before any release
 - `npm test` → 229 unit tests, must all pass (also runs in GitHub Actions).
-- `python test_site.py` (needs Playwright and Chromium, installed on the owner's PC) → 304/304 on v2.15.0.
+- `python test_site.py` (needs Playwright and Chromium, installed on the owner's PC) → 304/304 on v2.15.1.
 - After shipping, spot-check the live site in a real browser; mocked tests cannot prove a real service still answers.
 
 ## Known gaps and ideas
 - County/hardiness "Request failed" and public-land timeouts seen intermittently in the real browser.
 - Overpass on 2026-10-31: overpass-api.de answered 502 "at capacity", kumi.systems and private.coffee hung past 30 s, openstreetmap.fr worked; overpass.osm.jp blocks browser requests and maps.mail.ru hung, so neither was added. Road failures were mostly a bug (null points in `out geom(box)` replies), fixed in v2.4.0. Nearby places use Photon when every Overpass server fails (v2.15.0).
-- Backup sources (v2.15.0, every address checked from the live site on 2026-12-23): `withBackup`, `fromEither` and the `backup...` functions in sources.js; `site.backups` marks what was used and `activeSourceKey` picks the matching `...Backup` entry in `DATA_SOURCES`. ArcGIS Online hangs on some layers when a request has `resultRecordCount`, so `arcgisFeatures` never sends it there. Esri's flood copy has only flood zones (nothing for low-risk or unmapped land). Elevation uses Terrain Tiles on AWS, because the USGS's second elevation server (elevation.nationalmap.gov) failed together with EPQS that day. In USDA Soil Data Access, `rule` is a reserved word (HTTP 400). FEMA's county-wide risk ratings answered but were left out: they differ from the tract rating (Burnet: Low against Moderate) and would change scores.
+- Backup sources (v2.15.0, every address checked from the live site on 2026-12-23): `withBackup`, `fromEither` and the `backup...` functions in sources.js; `site.backups` marks what was used and `activeSourceKey` picks the matching `...Backup` entry in `DATA_SOURCES`. ArcGIS Online hangs on some layers when a request has `resultRecordCount`, so `arcgisFeatures` never sends it there. Esri's flood copy has only flood zones (nothing for low-risk or unmapped land). Elevation uses Terrain Tiles on AWS, because the USGS's second elevation server (elevation.nationalmap.gov) failed together with EPQS that day. The tiles are less exact: against EPQS at 8 Texas spots, elevation was up to 8 ft off and slope within about 3 points, except 12.1% against 26.7% at a steep spot (29.85, -97.70). In USDA Soil Data Access, `rule` is a reserved word (HTTP 400). FEMA's county-wide risk ratings answered but were left out: they differ from the tract rating (Burnet: Low against Moderate) and would change scores.
 - Compare table is not grouped into categories (only the per-parcel report is).
 - Tutorial document (Claude Docs project `385d0a6c-076f-42cc-9074-dbfb01b1895a`) stops at v1.5.0.
 - Ideas from SPEC: small caching proxy, county parcel boundaries, newer FCC broadband data, import listings from a saved search.

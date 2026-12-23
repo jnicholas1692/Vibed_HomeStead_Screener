@@ -2,7 +2,7 @@
 
 // The version shown in the page footer and the day it was released. Change both with every release,
 // along with "version" in package.json and the README version history (tests/version.test.js checks they agree).
-const APP_VERSION = "2.15.0";
+const APP_VERSION = "2.15.1";
 const APP_UPDATED = "2026-12-23";   // year-month-day
 
 // Where sources.js keeps which map server worked last and which are resting (Clear data erases it too).
@@ -355,8 +355,8 @@ const DATA_SOURCES = {
     note: "the same Census areas." },
   floodBackup:      { label: "Flood zone (backup)", name: "Esri's copy of FEMA's National Flood Hazard Layer", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag FEMA's current map",
     note: "a copy that can lag FEMA. Check the zone at msc.fema.gov." },
-  elevationBackup:  { label: "Elevation and slope (backup)", name: "Terrain Tiles on AWS (USGS 3D Elevation Program data in the US)", url: "https://registry.opendata.aws/terrain-tiles/", vintage: "a public copy of USGS elevation data",
-    note: "a public copy of USGS elevation data. At a test spot it was within a foot." },
+  elevationBackup:  { label: "Elevation and slope (backup)", name: "Terrain Tiles on AWS (USGS 3D Elevation Program data in the US)", url: "https://registry.opendata.aws/terrain-tiles/", vintage: "a public copy of USGS elevation data, less exact on steep ground",
+    note: "a less exact copy of USGS data. At 8 Texas test spots elevation was up to 8 ft off and slope usually within 3 points, but one steep spot showed 12% where the USGS said 27%. Check the slope before relying on it." },
   soilBackup:       { label: "Soil and septic rating (backup)", name: "Esri's copy of the USDA soil survey (SSURGO)", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag the USDA's",
     note: "the rating is for the mapped soil area as a whole." },
   soilDetailsBackup:{ label: "Soil details (backup)", name: "Esri's copy of the USDA soil survey (SSURGO)", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag the USDA's; fewer details",
