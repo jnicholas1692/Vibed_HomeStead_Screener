@@ -910,6 +910,7 @@ function openDetail(id) {
     `<button class="btn small" type="button" data-jump="jump-${key}" ${tipAttr(`Go to ${label} in this report. A closed category opens.`)}>${esc(label)}</button>`).join("");
   $("detail").innerHTML = `
     <div class="dlg-bar no-print">
+      ${busy ? lookupProgressHtml(lookupDone, lookupTotal) : ""}
       <div class="bar-group">
         <button class="btn small" type="button" data-refresh="${esc(p.id)}" data-mode="missing" ${tipAttr("Look up only what is missing: lookups that failed last time, pieces that did not load, drive times that were estimated, and data added in newer versions of the app. What is already here is kept, which saves requests to the free services.")}${busy ? " disabled" : ""}>${busy ? "Looking up..." : "Refresh data"}</button>
         <button class="btn small" type="button" data-refresh="${esc(p.id)}" data-mode="all" ${tipAttr("Look up all the public data for this spot again, since sources change. This asks every service again, so use it before a decision rather than every time.")}${busy ? " disabled" : ""}>Refresh all</button>
@@ -930,7 +931,6 @@ function openDetail(id) {
     </div>
     <div class="dlg-body">
       <div class="print-only sub">Printed ${esc(new Date().toLocaleDateString())} from Homestead Land Screener. Data sources are listed at the end of the report.</div>
-      ${busy ? `<p class="notice no-print" role="status">Looking up data: ${lookupDone} of ${lookupTotal} lookups finished. The report fills in as each one arrives.</p>` : ""}
       ${p.locationApprox ? `<p class="notice"><strong>Approximate location:</strong> the exact address was not found, so this spot is on the same street and may be some way from the land. Results here can differ from the land's. Use Edit to enter its latitude and longitude, or pick it on the map.</p>` : ""}
       ${score.dealbreakers.length ? `<p class="notice bad"><strong>Dealbreakers:</strong> ${esc(score.dealbreakers.join("; "))}</p>` : ""}
       <div class="score-line"><span class="big">${scoreText(score.total)}</span><span class="sub">score &middot; ${score.factorsScored} of ${score.factorsTotal} of your criteria had data</span></div>
@@ -967,6 +967,16 @@ let liveTimer = null;
 // What a section says when its data is missing: "Looking up now" during a lookup, otherwise how to fetch it.
 function notYetText() {
   return lookingId && lookingId === detailId ? "Looking up now..." : "Not looked up yet. Click Refresh data.";
+}
+
+// The progress bar at the very top of the report while its data is looked up. It sits with the pinned buttons, so it
+// stays in view while you scroll, and it goes away when the last lookup finishes. It counts finished lookups, not time.
+function lookupProgressHtml(done, total) {
+  const percent = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+  return `<div class="lookup-progress">
+      <div class="lookup-text"><span>${tipSpan("Looking up data", "The report fills in as each public service answers. The bar counts finished lookups, including any that failed, not time: a few services are slow, so it can pause near the end. You can read the report while it works.")}: ${done} of ${total} lookups finished</span><span>${percent}%</span></div>
+      <div class="lookup-track" role="progressbar" aria-label="Lookups finished" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${percent}%"></span></div>
+    </div>`;
 }
 
 // Redraws the open report, keeping the scroll position and whatever was typed in the notes box.

@@ -579,10 +579,31 @@ def test_road_backup_and_refresh(b):
     check("the report shows when missing data was filled in", "missing data filled in" in page.text_content("#detail"))
     check("the data that was already there is kept", "1200 ft" in page.text_content("#detail") and "Blanco ISD" in page.text_content("#detail"))
 
-    # Refresh all asks everything again.
+    # Refresh all asks everything again. Meanwhile, note every value the progress bar shows.
     seen = len(b.requests)
+    check("no progress bar when nothing is being looked up", page.locator("#detail .lookup-progress").count() == 0)
+    page.evaluate("""() => { window.barSeen = [];
+        new MutationObserver(() => { const t = document.querySelector('#detail .lookup-track');
+            if (t) barSeen.push([Number(t.getAttribute('aria-valuenow')), Number(t.getAttribute('aria-valuemax'))]); })
+            .observe(document.getElementById('detail'), { childList: true }); }""")
     page.click("[data-refresh][data-mode=all]")
     wait_for_report(page)
+    seen_bar = page.evaluate("() => barSeen")
+    done = [d for d, _ in seen_bar]
+    check("the progress bar starts at zero and only moves forward", len(done) > 1 and done[0] == 0 and done == sorted(done) and done[-1] > 0, str(seen_bar))
+    check("the progress bar never passes its total", all(d <= t for d, t in seen_bar), str(seen_bar))
+    check("the progress bar goes away when the lookups finish", page.locator("#detail .lookup-progress").count() == 0)
+    # Hold the report mid-lookup to look at the bar itself.
+    page.evaluate("() => { lookingId = detailId; lookupDone = 5; lookupTotal = 20; liveRender(); }")
+    fill = page.evaluate("() => { const t = document.querySelector('#detail .lookup-track'); return t.firstElementChild.getBoundingClientRect().width / t.getBoundingClientRect().width; }")
+    check("the bar is filled to the share finished", abs(fill - 0.25) < 0.01, str(fill))
+    page.evaluate("() => { document.getElementById('dlg-detail').scrollTop = 1500; }")
+    place = page.evaluate("() => [document.querySelector('#detail .lookup-progress').getBoundingClientRect().top - document.getElementById('dlg-detail').getBoundingClientRect().top, document.getElementById('dlg-detail').scrollTop]")
+    check("the bar stays at the top of the window while scrolling", place[1] > 500 and 0 <= place[0] <= 20, str(place))
+    page.emulate_media(media="print")
+    check("the progress bar is not printed", not page.is_visible("#detail .lookup-progress"))
+    page.emulate_media(media="screen")
+    page.evaluate("() => { lookingId = null; liveRender(); }")
     asked = {urlparse(u).hostname for u in b.requests[seen:]}
     check("Refresh all asks every service again", {"hazards.fema.gov", "epqs.nationalmap.gov", "feature.geographic.texas.gov"} <= asked, str(sorted(asked)))
     check("Refresh all clears the filled-in note", "missing data filled in" not in page.text_content("#detail"))

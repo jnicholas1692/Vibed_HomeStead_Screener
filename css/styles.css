@@ -261,6 +261,11 @@
 /* Pinned button bars: title on the left, actions on the right, always visible while the window scrolls. */
 .dlg-bar h2 { font-size: 1.1rem; padding: 0; margin: 0; align-self: center; }
 .dlg-bar .head-actions { align-items: center; }
+/* The progress bar across the top of a report while its data is looked up. */
+.lookup-progress { flex-basis: 100%; min-width: 0; display: grid; gap: 5px; }
+.lookup-text { display: flex; justify-content: space-between; gap: 12px; font-size: 0.82rem; }
+.lookup-track { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; }
+.lookup-track span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 /* The row of jump buttons under the report's buttons. On narrow screens it stays one line and scrolls sideways inside itself. */
 .jump-bar { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .jump-bar .btn.small { font-weight: 400; font-size: 0.8rem; min-height: 26px; padding: 2px 9px; }
