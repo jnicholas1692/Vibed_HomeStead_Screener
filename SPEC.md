@@ -2,7 +2,7 @@
 
 > DRAFT SKELETON. Rewrite every section in your own words before publishing.
 > Items marked **[YOUR CALL]** are decisions only you can state.
-> Last updated for v2.15.1.
+> Last updated for v2.16.0.
 
 ## 1. Problem
 
@@ -123,6 +123,7 @@ Buying rural land means checking the same things for every listing: flood risk, 
 | R86 | Printing | A printed comparison fits the page width: equal columns, headers and long words wrap, and the addresses repeat on each page. A printed report leaves out the per-section Source lines (the list at the end names every source), sets label and value pairs side by side, lists sources in two columns, and lets long tables break between rows | `fix/print-compare-and-report` |
 | R87 | Lookup progress bar | While a report's data is looked up, a bar at the very top of the report window shows finished lookups out of the total and the percent, with a hover explanation. It stays pinned with the buttons while scrolling, counts failed lookups as finished, never passes its total, goes away when the lookups end, and is not printed. It replaces the text notice that scrolled out of view | `feature/progress-bar-and-story` |
 | R88 | Backup data sources | When a main source fails, or has not answered in 15 seconds (25 for nearby places), a backup is asked too and the first good answer is used. Covered: county, flood zone, elevation, soil, soil details, rain, climate, drive times, internet, nearby places, hardiness zone, tax rate, wetlands, public land, drought, wind, Texas school district. The report notes how many parts came from a backup and what differs, and its source list names the backup. An empty answer from the flood backup counts as no data, never as low risk. Kinds of places the backup cannot look up (OB-GYN, pediatrician) stay not looked up. No backup: USDA loan area, groundwater, natural hazards, people, crime, weather alerts, regulated facilities, disasters and the other Texas pieces | `feature/backup-sources` |
+| R89 | Lookups wait only for what they need | Drive times wait for the airport and nearby places; the tax rate, more conditions and Texas details wait only for the county; everything else starts at once. Road access asks its backups when OpenStreetMap has failed or not answered in 25 seconds, and the first answer is used | `feature/efficiency` (v2.16.0) |
 
 ## 5. Scoring rules
 
@@ -195,7 +196,7 @@ Static site: HTML, CSS and vanilla JavaScript, Leaflet for the map, localStorage
 
 ## 10. Testing
 
-- 229 unit tests under Node (`npm test`) cover scoring, parsing, routing fallbacks, comparison, cost, summary and the source table.
+- 232 unit tests under Node (`npm test`) cover scoring, parsing, routing fallbacks, comparison, cost, summary and the source table.
 - 304 browser checks (`python test_site.py`, needs Playwright and Chromium) run the real page with every outside service faked; see R53. They are not run in GitHub Actions.
 - Live checks against real services are manual (see the tutorial).
 

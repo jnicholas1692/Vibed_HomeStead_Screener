@@ -1431,18 +1431,25 @@ async function lookupRoadsOsrm(lat, lon) {
   return { nearest: summarizeOsrmNearest(data), nearestPublicPaved: null, searchedMeters: null, source: "osrm" };
 }
 
-// Tries each road service in turn and keeps the first answer. Only if all three fail is the lookup a failure.
-const ROAD_SERVICES = [["OpenStreetMap", lookupRoadsOsm], ["Census TIGER roads", lookupRoadsTiger], ["OSRM nearest road", lookupRoadsOsrm]];
-async function lookupRoads(lat, lon) {
+// OpenStreetMap says the most about a road, so it goes first. When it fails, or is still working after `patienceMs`,
+// the Census roads are asked as well, then OSRM's nearest road. The first answer wins; it is a failure only if all fail.
+async function lookupRoads(lat, lon, patienceMs = OVERPASS_PATIENCE_MS) {
   const failures = [];
-  for (const [name, lookup] of ROAD_SERVICES) {
+  const ask = async (name, lookup) => {
     try {
       return await lookup(lat, lon);
     } catch (error) {
       failures.push(`${name}: ${error.message}`);
+      throw error;
     }
+  };
+  const openStreetMap = () => ask("OpenStreetMap", lookupRoadsOsm);
+  const otherRoads = () => ask("Census TIGER roads", lookupRoadsTiger).catch(() => ask("OSRM nearest road", lookupRoadsOsrm));
+  try {
+    return (await withBackup(openStreetMap, otherRoads, patienceMs)).value;
+  } catch {
+    throw new Error(`No road service answered (${failures.join("; ")})`);
   }
-  throw new Error(`No road service answered (${failures.join("; ")})`);
 }
 
 /* ---- groundwater levels, from USGS monitoring wells ---- */
@@ -2009,7 +2016,7 @@ async function lookupTexas(lat, lon, only = null) {
 
 // Every address here was checked from the live site on 2026-12-23. Each backup returns the same shape as its main lookup.
 const BACKUP_PATIENCE_MS = 15000;    // how long the main source gets before the backup is asked as well
-const PLACES_PATIENCE_MS = 25000;    // OpenStreetMap searches are normally slower than the rest
+const OVERPASS_PATIENCE_MS = 25000;  // OpenStreetMap searches (nearby places and roads) are normally slower than the rest
 
 // Asks `main`. If it fails, or has not answered after `patienceMs`, asks `backup` too, and the first good answer wins,
 // so a slow main source is still used if it gets there first. Gives { value, usedBackup }; fails only when both fail.
@@ -2322,7 +2329,7 @@ const SOURCE_STEPS = [
     const have = p.site.places || {};
     const ask = neededPlaceKinds(settings).filter((kind) => !(kind.key in have));
     const hadBackup = Boolean(p.site.backups && p.site.backups.places);
-    const found = await fromEither(p.site, "places", () => lookupPlaces(p.lat, p.lon, ask), () => backupPlaces(p.lat, p.lon, ask), PLACES_PATIENCE_MS);
+    const found = await fromEither(p.site, "places", () => lookupPlaces(p.lat, p.lon, ask), () => backupPlaces(p.lat, p.lon, ask), OVERPASS_PATIENCE_MS);
     // Places found by the backup earlier are still in the list, so keep saying so.
     if (hadBackup && Object.keys(have).length) noteBackup(p.site, "places", true);
     p.site.places = { ...have, ...found };
@@ -2400,6 +2407,12 @@ function mergePieces(earlier, fresh) {
   return { ...earlier, ...fresh, failed: fresh.failed };
 }
 
+// True when pieces were asked and not one of them loaded.
+function everyPieceFailed(fresh) {
+  const asked = Object.keys(fresh).filter((name) => name !== "failed" && name !== "reasons");
+  return fresh.failed.length > 0 && fresh.failed.length === asked.length;
+}
+
 // When you left the acres blank and the Texas appraisal record has them, use those, and remember where they came from.
 function fillAcresFromAppraisal(parcel) {
   const record = parcel.site && parcel.site.texas && parcel.site.texas.parcel;
@@ -2409,69 +2422,62 @@ function fillAcresFromAppraisal(parcel) {
   }
 }
 
-// Runs the planned lookups at once. One failure never stops the others; failures are listed on the parcel.
+// Runs the planned lookups. Each one waits only for the lookups it needs, so one slow service does not hold up the rest.
+// One failure never stops the others; failures are listed on the parcel.
 // "all" starts from nothing; "missing" keeps everything already found and only fills the gaps.
 async function lookupAll(parcel, onProgress, mode = "all", plan = planLookups(parcel, mode, settings)) {
   if (mode === "all" || !parcel.site) parcel.site = {};
   const errors = [], failedNow = [];
-  const fail = (label, message) => { errors.push(`${label}: ${message}`); failedNow.push(label); onProgress(label, "failed"); };
-  await Promise.all(SOURCE_STEPS.filter(([label]) => plan.steps.includes(label)).map(async ([label, step]) => {
+  // Runs one lookup and reports how it went. It never throws, so whatever waits for it can always go on.
+  const run = async (label, work) => {
     onProgress(label, "running");
     try {
-      await step(parcel);
+      await work();
       onProgress(label, "ok");
     } catch (error) {
-      fail(label, error.message);
+      errors.push(`${label}: ${error.message}`);
+      failedNow.push(label);
+      onProgress(label, "failed");
     }
-  }));
-  // Routing needs the airport and places found above, so it runs after them.
+  };
+
+  const steps = {};   // label -> a promise that is done when that step has finished; steps not in the plan are not here
+  for (const [label, step] of SOURCE_STEPS) {
+    if (plan.steps.includes(label)) steps[label] = run(label, () => step(parcel));
+  }
+  const waiting = Object.values(steps);
+
+  // Drive times need the airport and the nearby places. (Waiting for a step that is not in the plan takes no time.)
   if (plan.routes) {
-    onProgress("Routes", "running");
-    try {
-      await addRoutes(parcel, activeAirports(settings), mode !== "all");
-      onProgress("Routes", "ok");
-    } catch (error) {
-      fail("Routes", error.message);
-    }
+    waiting.push(Promise.all([steps.Airport, steps.Nearby])
+      .then(() => run("Routes", () => addRoutes(parcel, activeAirports(settings), mode !== "all"))));
   }
-  // The county tax rate needs the county found above, so it also runs afterward.
+
+  // The rest need only the county, which also gives the state and the Census tract.
+  const afterCounty = (label, work) => waiting.push(Promise.resolve(steps.County).then(() => run(label, work)));
   if (plan.tax) {
-    onProgress("Tax rate", "running");
-    try {
+    afterCounty("Tax rate", async () => {
       parcel.site.taxRate = await countyTaxRate(parcel.stateFips, parcel.countyFips, settings.censusKey);
-      onProgress("Tax rate", "ok");
-    } catch (error) {
-      fail("Tax rate", error.message);
-    }
+    });
   }
-  // More local conditions. They need the county codes found above, so they also run afterward.
+  // More conditions and Texas are made of pieces. Keep what came back (the report says which pieces could not load), and
+  // count the lookup as failed only when every piece failed.
   if (plan.more !== false) {
-    onProgress("More conditions", "running");
-    try {
+    afterCounty("More conditions", async () => {
       const fresh = await lookupMore(parcel, settings.crimeKey, plan.more);
       parcel.site.more = mergePieces(parcel.site.more, fresh);
-      // Keep what came back (the report says which pieces could not load), but count a total failure as a failed lookup.
-      const asked = Object.keys(fresh).filter((name) => name !== "failed" && name !== "reasons");
-      const allFailed = fresh.failed.length > 0 && fresh.failed.length === asked.length;
-      if (allFailed) fail("More conditions", "no service answered");
-      else onProgress("More conditions", "ok");
-    } catch (error) {
-      fail("More conditions", error.message);
-    }
+      if (everyPieceFailed(fresh)) throw new Error("no service answered");
+    });
   }
-  // Texas-only lookups. They need the state found above, so they run last, and only for Texas parcels.
-  if (plan.texas !== false) {
-    onProgress("Texas", "running");
-    try {
+  if (plan.texas !== false) {   // only for Texas parcels
+    afterCounty("Texas", async () => {
       const fresh = await lookupTexas(parcel.lat, parcel.lon, plan.texas);
       parcel.site.texas = mergePieces(parcel.site.texas, fresh);
-      const allFailed = fresh.failed.length > 0 && fresh.failed.length === Object.keys(fresh).length - 1;
-      if (allFailed) fail("Texas", "no Texas service answered");
-      else onProgress("Texas", "ok");
-    } catch (error) {
-      fail("Texas", error.message);
-    }
+      if (everyPieceFailed(fresh)) throw new Error("no Texas service answered");
+    });
   }
+  await Promise.all(waiting);
+
   fillAcresFromAppraisal(parcel);
   parcel.errors = errors;
   parcel.failedSteps = failedNow;
