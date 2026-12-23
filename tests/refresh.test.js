@@ -159,13 +159,13 @@ test("planLookups: parcels saved before failedSteps existed use their error mess
   assert.ok(plan.steps.includes("Internet"));
 });
 
-test("planLookups: lookups that waited for a key (tax rate: Census; crime: api.data.gov) are asked again once it is set", () => {
+test("planLookups: a tax rate that waited for a key is asked again (the backup needs none); crime waits for its key", () => {
   const { app } = appWith({});
   const p = goodParcel();
   p.site.taxRate = { needsKey: true };
   p.site.more.crime = { needsKey: true };
   const s = defaults();
-  assert.equal(app.get("planLookups")(p, "missing", s).tax, false);
+  assert.equal(app.get("planLookups")(p, "missing", s).tax, true);
   assert.equal(app.get("planLookups")(p, "missing", s).more, false);
   s.censusKey = "KEY";
   const plan = plain(app.get("planLookups")(p, "missing", s));

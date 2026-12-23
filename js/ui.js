@@ -385,7 +385,7 @@ window.addEventListener("afterprint", () => {
 
 // A small "Source:" line under a section. `keys` is one or more keys of DATA_SOURCES.
 function sourceHtml(keys, site) {
-  const items = [].concat(keys).map((key) => {
+  const items = [].concat(keys).map((key) => activeSourceKey(key, site)).map((key) => {
     const info = DATA_SOURCES[key];
     const name = info.url ? `<a href="${esc(info.url)}" target="_blank" rel="noopener">${esc(info.name)}</a>` : esc(info.name);
     return `${name}, ${esc(sourceVintage(key, site))}`;
@@ -685,7 +685,7 @@ function roadsHtml(roads) {
     ${noteHtml(`Shows that a road is nearby, not that the land touches it or that you may use it. Check the deed and survey.`, `${roads.source === "tiger" ? "From the US Census Bureau's TIGER roads." : "From OpenStreetMap."} This shows that a road exists near the point you picked, not that the parcel touches it or that you may use it. Many rural roads and driveways are private, and some roads are missing. Legal access (road frontage, an easement) shows up in the deed and the survey, so check those with the county and a title company.`)}`;
 }
 
-function climateHtml(climate, solar) {
+function climateHtml(climate, solar, rough = false) {   // rough: from the backup source, on a wider grid
   if (climate === undefined) return `<p class="hint">${notYetText()}</p>`;   // saved before this feature existed
   if (climate === null) return `<p class="hint">No climate data for this spot.</p>`;
   const freeze = climate.lastSpringFreeze
@@ -699,10 +699,10 @@ function climateHtml(climate, solar) {
       ${kv("Freezing days a year", climate.freezingDaysPerYear)}
       ${kv("Days over 90 F / 100 F", `${climate.daysOver90F} / ${climate.daysOver100F}`)}
       ${kv("Typical January low / July high", `${climate.januaryLowF} F / ${climate.julyHighF} F`)}
-      ${kv("Snow", `${climate.snowInchesPerYear} in a year`)}
+      ${kv("Snow", climate.snowInchesPerYear == null ? "?" : `${climate.snowInchesPerYear} in a year`)}
       ${sun}
     </div>
-    ${noteHtml(`From a computer weather model about 10 km wide, not a station at your lot. Low ground and hilltops can differ by two weeks.`, `Worked out from ${climate.years} years of daily weather from Open-Meteo, a computer model of the atmosphere with a grid about 10 km wide, not a weather station at your lot. Low ground and hilltops can freeze two weeks earlier or later than the model says. "Full-sun hours" is sunlight energy on flat ground divided by a full-sun hour, and the solar output is a rough rule (80% of sun hours times 365 days) for a flat-lying panel. Real output depends on tilt, shade and equipment. For planting dates ask your county extension office.`)}`;
+    ${noteHtml(`From a computer weather model about ${rough ? 50 : 10} km wide, not a station at your lot. Low ground and hilltops can differ by two weeks.`, `Worked out from ${climate.years} years of daily weather from ${rough ? "NASA POWER" : "Open-Meteo"}, a computer model of the atmosphere with a grid about ${rough ? 50 : 10} km wide, not a weather station at your lot. Low ground and hilltops can freeze two weeks earlier or later than the model says. "Full-sun hours" is sunlight energy on flat ground divided by a full-sun hour, and the solar output is a rough rule (80% of sun hours times 365 days) for a flat-lying panel. Real output depends on tilt, shade and equipment. For planting dates ask your county extension office.`)}`;
 }
 
 function soilDetailsHtml(sd) {
@@ -718,7 +718,7 @@ function soilDetailsHtml(sd) {
       ${kv("Water the top 5 ft can hold", sd.waterHoldingIn == null ? "?" : `${sd.waterHoldingIn} in`)}
       ${kv("Farmland class", esc(sd.farmland || "?"))}
       ${kv("Wetland-type (hydric) soil", esc(sd.hydric || "?"))}
-      ${kv("Seasonal water table", sd.waterTableDepthIn == null ? "none listed" : `${esc(depthText(sd.waterTableDepthIn))} below the surface`)}
+      ${kv("Seasonal water table", sd.waterTableDepthIn == null ? esc(depthText(sd.waterTableDepthIn)) : `${esc(depthText(sd.waterTableDepthIn))} below the surface`)}
       ${kv("Depth to bedrock", sd.bedrockDepthIn == null ? "none listed within the survey depth" : `${esc(depthText(sd.bedrockDepthIn))} <span class="sub">(${esc(sd.bedrockKind || "bedrock")})</span>`)}
       ${kv("Flooding / ponding (soil survey)", `${esc(sd.flooding || "?")} / ${esc(sd.ponding || "?")}`)}
       ${kv("Shrink-swell", esc(sd.shrinkSwell || "?"))}
@@ -832,10 +832,10 @@ function openDetail(id) {
         ${kv("Nearest airport", esc(drive))}
         ${kv("USDA loan area", usdaCell(site.usda))}
         ${kv("Tax exemptions", exemptionsHtml(p))}
-        ${kv("Plant hardiness zone", site.hardiness ? `${esc(hardinessText(site.hardiness))} <span class="sub">by ZIP ${esc(site.hardiness.zip)}, USDA ${esc(site.hardiness.vintage)} map</span>` : (site.hardiness === undefined ? "not looked up yet" : "?"))}
+        ${kv("Plant hardiness zone", site.hardiness ? `${esc(hardinessText(site.hardiness))} <span class="sub">${site.hardiness.zip ? `by ZIP ${esc(site.hardiness.zip)}` : "whole zone only"}, USDA ${esc(site.hardiness.vintage)} map</span>` : (site.hardiness === undefined ? "not looked up yet" : "?"))}
         ${kv("Data fetched", (p.fetchedAt ? esc(new Date(p.fetchedAt).toLocaleString()) : "never") + (p.filledAt ? ` <span class="sub">(missing data filled in ${esc(new Date(p.filledAt).toLocaleString())})</span>` : ""))}
       </div>
-      <p class="source">Sources for this table: ${["county", "flood", "elevation", "soil", "rain", "airport", "hardiness", "usda"].filter((k) => sourceKeysUsed(p).includes(k)).map((k) => `${esc(DATA_SOURCES[k].label)}: ${DATA_SOURCES[k].url ? `<a href="${esc(DATA_SOURCES[k].url)}" target="_blank" rel="noopener">${esc(DATA_SOURCES[k].name)}</a>` : esc(DATA_SOURCES[k].name)}, ${esc(sourceVintage(k, site))}`).join("; ")}.</p>`,
+      <p class="source">Sources for this table: ${["county", "flood", "elevation", "soil", "rain", "airport", "hardiness", "usda"].map((k) => activeSourceKey(k, site)).filter((k) => sourceKeysUsed(p).includes(k)).map((k) => `${esc(DATA_SOURCES[k].label)}: ${DATA_SOURCES[k].url ? `<a href="${esc(DATA_SOURCES[k].url)}" target="_blank" rel="noopener">${esc(DATA_SOURCES[k].name)}</a>` : esc(DATA_SOURCES[k].name)}, ${esc(sourceVintage(k, site))}`).join("; ")}.</p>`,
     internet: `
       <h3>Internet</h3>
       ${internetHtml(site.internet)}
@@ -862,7 +862,7 @@ function openDetail(id) {
       ${sourceHtml(roadSourceKey(site.roads), site)}`,
     climate: `
       <h3>Climate and solar</h3>
-      ${climateHtml(site.climate, site.solar)}
+      ${climateHtml(site.climate, site.solar, cameFromBackup("climate", site))}
       ${sourceHtml("climate", site)}`,
     soilDetails: `
       <h3>Soil details</h3>
@@ -937,6 +937,7 @@ function openDetail(id) {
       <div class="table-scroll"><table class="summary-table"><thead><tr><th>${helpLabel("Criterion")}</th><th>${helpLabel("What we found")}</th><th class="num">${tipSpan("Score", "This criterion's score from 0 (worst) to 100 (best). \"no data\" means the lookup found nothing, so the criterion is skipped, not scored as zero.")}</th><th></th></tr></thead><tbody>${summaryRows}</tbody></table></div>
       <p class="hint no-print">Your criteria, in your order. Every one counts the same. Choose which count, and their order, in Settings &gt; Scoring.</p>
       ${!busy && p.errors && p.errors.length ? `<p class="notice">Some lookups failed, so the score is partial: ${esc(p.errors.join("; "))}. Use Refresh data to try again.</p>` : ""}
+      ${busy ? "" : backupNoticeHtml(p)}
       <div class="group-tools no-print"><button class="btn small" type="button" data-groups="open" ${tipAttr("Open every category in this report.")}>Expand all</button><button class="btn small" type="button" data-groups="close" ${tipAttr("Close every category so only the headings show.")}>Collapse all</button></div>
       ${orderedSections}
       <h3 id="jump-sources">Data sources</h3>
@@ -967,6 +968,15 @@ let liveTimer = null;
 // What a section says when its data is missing: "Looking up now" during a lookup, otherwise how to fetch it.
 function notYetText() {
   return lookingId && lookingId === detailId ? "Looking up now..." : "Not looked up yet. Click Refresh data.";
+}
+
+// Says which parts of the report came from a backup source, with what is different about each one on the More label.
+function backupNoticeHtml(parcel) {
+  const used = sourceKeysUsed(parcel).filter((key) => key.endsWith("Backup")).map((key) => DATA_SOURCES[key]);
+  if (!used.length) return "";
+  const name = (info) => info.label.replace(" (backup)", "");
+  const details = used.map((info) => `${name(info)}: ${info.note}`).join(" ");
+  return `<div class="notice backup-note">${noteHtml(`${used.length === 1 ? "One part" : `${used.length} parts`} of this report came from a backup source, because the main one was down, slow or needs a key. Refresh all tries the main ones again.`, details)}</div>`;
 }
 
 // The progress bar at the very top of the report while its data is looked up. It sits with the pinned buttons, so it
@@ -1623,7 +1633,7 @@ function openCriteria() {
       <div class="fields">
         <p class="hint wide">These are placeholders for the rough cost estimate and the loan comparison. Replace them with real quotes for the area you are searching.</p>
         ${numberBoxes(COST_FIELDS)}
-        <label class="wide">Census API key (optional and free; lets the app look up your county's typical property tax rate)
+        <label class="wide">Census API key (optional and free; the county tax rate also loads without it)
           <input id="c-census-key" value="${esc(settings.censusKey)}" autocomplete="off" placeholder="Paste your key here"></label>
         <label class="wide">Crime data key (optional and free; lets the app show crime reported by the county sheriff to the FBI)
           <input id="c-crime-key" value="${esc(settings.crimeKey)}" autocomplete="off" placeholder="Paste your api.data.gov key here"></label>

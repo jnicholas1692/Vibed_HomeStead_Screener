@@ -2,7 +2,7 @@
 
 // The version shown in the page footer and the day it was released. Change both with every release,
 // along with "version" in package.json and the README version history (tests/version.test.js checks they agree).
-const APP_VERSION = "2.14.0";
+const APP_VERSION = "2.15.0";
 const APP_UPDATED = "2026-12-23";   // year-month-day
 
 // Where sources.js keeps which map server worked last and which are resting (Clear data erases it too).
@@ -52,7 +52,7 @@ const DEFAULT_SETTINGS = {
   uses: { homestead: false, farm: false, garden: false, livestock: false, residential: false },
   // Who is moving with you (keys of FAMILY_STAGES). Ticked stages add their places and advice to each report.
   family: { expecting: false, toddler: false, prek: false, elementary: false, middle: false, high: false },
-  censusKey: "",                                 // optional free Census API key, needed for the county tax rate
+  censusKey: "",                                 // optional free Census API key for the county tax rate (Census Reporter is used without it)
   // Placeholders for the rough cost estimate. Replace them with real quotes for the area you are searching.
   costs: {
     downPayment: 20000,                            // cash down payment in dollars (used for every loan below, never more than the price)
@@ -350,6 +350,41 @@ const DATA_SOURCES = {
   txEdwards:    { label: "Edwards Aquifer zone",     name: "Edwards Aquifer Recharge Zone boundary (TCEQ, 2005) as published by the City of Austin", url: "https://www.tceq.texas.gov/gis/metadata/edwards_met.html", vintage: "TCEQ boundary adopted 2005" },
   txMaternal:   { label: "Delivery and newborn care hospitals", name: "Texas Department of State Health Services, maternal and neonatal designated hospitals (EMS/Trauma Systems map)", url: "https://www.dshs.texas.gov/dshs-ems-trauma-systems/ems-trauma-systems-interactive-map", vintage: "the designations on the map's latest layer" },
   femaDisasters:{ label: "Disaster declarations",    name: "OpenFEMA Disaster Declarations Summaries", url: "https://www.fema.gov/openfema-data-page/disaster-declarations-summaries-v2", vintage: "declarations in the last 10 years" },
+  // Backups, used when the source of the same name fails. `note` finishes the sentence "Flood zone: ..." in the report.
+  countyBackup:     { label: "County and state (backup)", name: "FCC Area API, on US Census Bureau blocks", url: "https://geo.fcc.gov/api/census/", vintage: "2020 census boundaries",
+    note: "the same Census areas." },
+  floodBackup:      { label: "Flood zone (backup)", name: "Esri's copy of FEMA's National Flood Hazard Layer", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag FEMA's current map",
+    note: "a copy that can lag FEMA. Check the zone at msc.fema.gov." },
+  elevationBackup:  { label: "Elevation and slope (backup)", name: "Terrain Tiles on AWS (USGS 3D Elevation Program data in the US)", url: "https://registry.opendata.aws/terrain-tiles/", vintage: "a public copy of USGS elevation data",
+    note: "a public copy of USGS elevation data. At a test spot it was within a foot." },
+  soilBackup:       { label: "Soil and septic rating (backup)", name: "Esri's copy of the USDA soil survey (SSURGO)", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag the USDA's",
+    note: "the rating is for the mapped soil area as a whole." },
+  soilDetailsBackup:{ label: "Soil details (backup)", name: "Esri's copy of the USDA soil survey (SSURGO)", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag the USDA's; fewer details",
+    note: "fewer details, with topsoil, water table and permeability missing. Bedrock depth is the shallowest in the mapped area." },
+  rainBackup:       { label: "Average yearly rain (backup)", name: "NASA POWER daily weather (MERRA-2)", url: "https://power.larc.nasa.gov/", vintage: "ten years of daily model data on a grid about 50 km wide",
+    note: "a rougher grid. At a test spot it said 31 in where the main source said 37." },
+  climateBackup:    { label: "Climate and solar (backup)", name: "NASA POWER daily weather (MERRA-2)", url: "https://power.larc.nasa.gov/", vintage: "ten years of daily model data on a grid about 50 km wide",
+    note: "a rougher grid, about 50 km wide, with no snowfall." },
+  routesBackup:     { label: "Drive times by road (backup)", name: "OSRM routing server of the German OpenStreetMap group (FOSSGIS)", url: "https://routing.openstreetmap.de/", vintage: "current OpenStreetMap roads",
+    note: "the same roads from another server, for some or all of the drives." },
+  internetBackup:   { label: "Internet (backup)", name: "Federal copy of FCC Form 477 data (National Broadband Availability Map layer)", url: "https://www.arcgis.com/", vintage: "FCC data",
+    note: "the same June 2021 FCC data." },
+  placesBackup:     { label: "Nearby places, schools and emergency services (backup)", name: "OpenStreetMap through the Photon search service", url: "https://photon.komoot.io/", vintage: "current OpenStreetMap data; place names and main types only",
+    note: "schools are sorted by name only, a hospital may have no emergency room, and OB-GYNs and pediatricians cannot be looked up." },
+  hardinessBackup:  { label: "Plant hardiness zone (backup)", name: "USDA Plant Hardiness Zone Map (phzmapi.org with the Census ZIP map, or the Arbor Day Foundation's copy)", url: "https://planthardiness.ars.usda.gov/", vintage: "USDA map",
+    note: "may show only the whole zone (8, not 8b)." },
+  taxRateBackup:    { label: "County property tax rate (backup)", name: "Census Reporter, from the US Census Bureau's American Community Survey 5-year estimates", url: "https://censusreporter.org/", vintage: "ACS 5-year release",
+    note: "the same Census survey, with no key needed." },
+  wetlandsBackup:   { label: "Wetlands (backup)", name: "Esri's copy of the National Wetlands Inventory", url: "https://www.arcgis.com/", vintage: "Esri's copy, which can lag the current map",
+    note: "a copy that can lag the current map." },
+  publicLandBackup: { label: "Public and protected land (backup)", name: "USGS Protected Areas Database of the US (PAD-US), public access map", url: "https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview", vintage: "a second PAD-US map; its release can differ from the main one",
+    note: "another USGS map of the same areas, so the list can differ." },
+  droughtBackup:    { label: "Drought status (backup)", name: "US Drought Monitor, Esri's live copy", url: "https://droughtmonitor.unl.edu/", vintage: "the latest weekly map",
+    note: "the same weekly map." },
+  powerBackup:      { label: "Wind and humidity (backup)", name: "Open-Meteo Historical Weather (ERA5 reanalysis)", url: "https://open-meteo.com/en/docs/historical-weather-api", vintage: "the last three full years of daily model data",
+    note: "three years from another weather model, so figures differ a little." },
+  txSchoolBackup:   { label: "School district (backup)", name: "US Census Bureau school district boundaries (TIGERweb)", url: "https://tigerweb.geo.census.gov/", vintage: "current Census boundaries",
+    note: "the Census Bureau's boundaries." },
   costs:        { label: "Rough cost",               name: "Placeholder rates and prices from your Criteria",        url: null,                                                       vintage: "your settings; the county tax rate comes from the Census ACS when known" },
 };
 
@@ -740,7 +775,7 @@ const UI_TIPS = {
   "c-airport-mode": "Choose whether the airport factor uses the nearest major US airport or only airports you list.",
   "c-airports": "One airport per line as: name, latitude, longitude. The nearest one counts.",
   "c-airport-preset": "Pick an airport from the built-in list to add it to your list.",
-  "c-census-key": "A free key from the US Census Bureau. With it the app can look up your county's typical property tax rate.",
+  "c-census-key": "A free key from the US Census Bureau. With it the county tax rate comes from the Census itself; without it, from Census Reporter, which publishes the same survey.",
   "c-census-key-link": "Opens the Census Bureau's sign-up page in a new tab. It asks for an organization name (your own name is fine) and an email address, and the Census emails you a key. It stays in this browser and is sent only to the Census.",
   "c-use-county-tax": "When on, the cost estimate uses the county's typical property tax rate if it is known, instead of the percent above.",
   "c-order-reset": "Put the report sections back in their starting order. Nothing changes until you press Save settings.",

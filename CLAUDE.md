@@ -1,6 +1,6 @@
 # Homestead Land Screener — project brief for Claude Code
 
-Owner: Jason Nicholas. Current version: **v2.14.0**. Read this first, then `README.md` (features, data sources, version history) and `SPEC.md` (numbered requirements R1–R87, scoring rules, architecture).
+Owner: Jason Nicholas. Current version: **v2.15.0**. Read this first, then `README.md` (features, data sources, version history) and `SPEC.md` (numbered requirements R1–R88, scoring rules, architecture).
 
 ## What it is
 A browser-only static site that scores rural land parcels from free public data. The first buyer (the owner) is looking for about 10 acres in central Texas within 2 hours of the San Antonio or Austin airports, but it works anywhere in the US. No backend, no accounts, no API keys, no build step. Data is saved in the browser (localStorage).
@@ -20,7 +20,7 @@ Plain HTML, CSS and vanilla JavaScript; Leaflet (loaded from unpkg) for the map.
 - `js/ui.js` — rendering, dialogs, tooltips, report, compare table
 - `css/styles.css`
 - `tests/` — Node unit tests (`node --test`), with `tests/load.js` loading the browser scripts in a `vm` and providing `fakeFetch`
-- `test_site.py` — Playwright browser suite (289 checks) with every outside service faked. Committed since v2.2.1 (the older ~297-check version was never committed and is lost). Run it before releases. It starts its own server on port 8765, so make sure no stale server is holding that port.
+- `test_site.py` — Playwright browser suite (304 checks; `--part main` and `--part rest` run its halves side by side in about 25 s) with every outside service faked. Committed since v2.2.1 (the older ~297-check version was never committed and is lost). Run it before releases. It starts its own server on port 8765, so make sure no stale server is holding that port.
 
 ## Scoring (v2.3+)
 Criteria you tick (`settings.criteria = { order, on }`, keys of `FACTOR_LABELS`): septic, airport, price, internet, slope, rain (ticked by default), plus flood risk, groundwater depth, natural hazard rating, hospital drive, grocery drive (unticked by default). The total is the plain average of ticked criteria with data; missing data is skipped, never zero. Your order drives the report summary table, the first 3 list columns (`LIST_CRITERIA_COLUMNS`) and the top of the compare table. Each criterion has a dealbreaker switch that works even when unticked. Septic: not limited 100, somewhat 60, very limited 15. The old 10-point skill tree (and older weights) is converted once in `storage.js` via `criteriaFromPoints`. Each scoring range is a two-ended slider (`RANGE_PAIRS` in config.js, linked to the number boxes by `syncRangePair` in ui.js). `settings.uses` holds the ticked land uses; `LAND_USES` holds their recommended ranges and criteria (rules of thumb), combined by `recommendedRanges` (stricter wins). Hunting was removed in v2.1.0.
@@ -52,13 +52,14 @@ TxGIO parcels (identify request; fields: PROP_ID, LEGAL_AREA, GIS_AREA, LAND/IMP
 4. Release flow on the owner's PC: `npm test`, `git add -A`, `git commit`, `git pull --rebase`, `git push`; Pages updates a minute or two after the push.
 
 ## Testing before any release
-- `npm test` → 211 unit tests, must all pass (also runs in GitHub Actions).
-- `python test_site.py` (needs Playwright and Chromium, installed on the owner's PC) → 289/289 on v2.14.0.
+- `npm test` → 229 unit tests, must all pass (also runs in GitHub Actions).
+- `python test_site.py` (needs Playwright and Chromium, installed on the owner's PC) → 304/304 on v2.15.0.
 - After shipping, spot-check the live site in a real browser; mocked tests cannot prove a real service still answers.
 
 ## Known gaps and ideas
 - County/hardiness "Request failed" and public-land timeouts seen intermittently in the real browser.
-- Overpass on 2026-10-31: overpass-api.de answered 502 "at capacity", kumi.systems and private.coffee hung past 30 s, openstreetmap.fr worked; overpass.osm.jp blocks browser requests and maps.mail.ru hung, so neither was added. Road failures were mostly a bug (null points in `out geom(box)` replies), fixed in v2.4.0. Nearby places still have no backup source when every Overpass server fails.
+- Overpass on 2026-10-31: overpass-api.de answered 502 "at capacity", kumi.systems and private.coffee hung past 30 s, openstreetmap.fr worked; overpass.osm.jp blocks browser requests and maps.mail.ru hung, so neither was added. Road failures were mostly a bug (null points in `out geom(box)` replies), fixed in v2.4.0. Nearby places use Photon when every Overpass server fails (v2.15.0).
+- Backup sources (v2.15.0, every address checked from the live site on 2026-12-23): `withBackup`, `fromEither` and the `backup...` functions in sources.js; `site.backups` marks what was used and `activeSourceKey` picks the matching `...Backup` entry in `DATA_SOURCES`. ArcGIS Online hangs on some layers when a request has `resultRecordCount`, so `arcgisFeatures` never sends it there. Esri's flood copy has only flood zones (nothing for low-risk or unmapped land). Elevation uses Terrain Tiles on AWS, because the USGS's second elevation server (elevation.nationalmap.gov) failed together with EPQS that day. In USDA Soil Data Access, `rule` is a reserved word (HTTP 400). FEMA's county-wide risk ratings answered but were left out: they differ from the tract rating (Burnet: Low against Moderate) and would change scores.
 - Compare table is not grouped into categories (only the per-parcel report is).
 - Tutorial document (Claude Docs project `385d0a6c-076f-42cc-9074-dbfb01b1895a`) stops at v1.5.0.
 - Ideas from SPEC: small caching proxy, county parcel boundaries, newer FCC broadband data, import listings from a saved search.

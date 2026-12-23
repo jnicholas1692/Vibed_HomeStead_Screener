@@ -33,13 +33,14 @@ It is still a learning project, not a finished product or professional advice, e
 
 - The data comes from free public sources and can be wrong, out of date or missing. Treat every result as a starting point and check it with the county, the surveyor, the lender and the agencies named in each report section before you rely on it.
 - Some of those free services are slow, busy or change without notice, so a lookup that fails today may work tomorrow.
-- Everything stays in your own browser. There is no account and no server of mine. The address box sends what you type to photon.komoot.io for suggestions, and pressing Add sends the address to the US Census Bureau and, if needed, OpenStreetMap's Nominatim; each lookup talks to the public service named in its report section.
+- Everything stays in your own browser. There is no account and no server of mine. The address box sends what you type to photon.komoot.io for suggestions (Photon also finds nearby places when the main map servers are down), and pressing Add sends the address to the US Census Bureau and, if needed, OpenStreetMap's Nominatim; each lookup talks to the public service named in its report section.
 
 ## Features
 
 - Add a parcel by address or by clicking the map; data is looked up automatically
 - Edit a parcel's name, address, location, acres or price later; the score and cost update, and moving the pin looks the data up again
 - Refresh data asks again only for what is missing (lookups that failed, pieces that did not load, drive times that were estimated, data added in newer versions); Refresh all looks everything up again
+- Backup sources for most of the data, used when the main service is down or slow; the report says when one was used and what is different about it
 - Choose the order of the report sections in Settings
 - Monthly cost with a dollar down payment, compared across your land loan and 30-year conventional and FHA home loans
 - USDA loan area (Yes or No) from USDA Rural Development's eligibility map
@@ -162,6 +163,7 @@ Add `--headed` to watch the browser. Passing tests cannot prove a real service s
 - **v2.0.2** The main page links to the GitHub repository
 - **v2.1.0** Hover explanations on every data point and Settings option; hunting removed; a Texas details section (parcel record, groundwater district, school district, wells, pipelines, oil and gas, Edwards zone) shown only for Texas parcels; a More local conditions section (county profile, drought, weather alerts, wind, facilities); report grouped into collapsible categories. 133 unit tests.
 - **v2.2.0** A Get a free Census API key link right under the key box in Settings; the page footer shows the version and the date of the last update. 136 unit tests.
+- **v2.15.0** Backup sources: when a main data service fails or is slow, 17 parts of the report now try a second source (flood zone, elevation, soil, rain, climate, internet, nearby places, drive times, public land, wetlands, hardiness zone, county, tax rate, drought, wind and the Texas school district), and the report says which parts came from one and how it differs. Public land no longer times out: the app's own request was making the map service hang. The soil ratings for homes, roads, ponds, excavations and lagoons load for the first time; the request had always been refused. The county tax rate no longer needs a Census key. 229 unit tests, 304 browser checks.
 - **v2.14.0** A progress bar across the top of a report while its data is looked up: how many lookups have finished, the percent, and a bar that stays in view as you scroll and goes away when they are done (not printed). The README tells how the experiment became a tool for a family's home search. 211 unit tests, 289 browser checks.
 - **v2.13.0** Easier to print and read: each report section's note is now a short line, with the full explanation on a More label you hover over or tap; a printed comparison fits the page with every column whole; a printed report leaves out the per-section Source lines (the list at the end names them all), sets values side by side and lists sources in two columns. On test data a report went from 10 pages to 7 and a comparison of three from 4 pages to 2. 211 unit tests, 282 browser checks.
 - **v2.12.0** Addresses copied from listings are found more often and placed more honestly: odd spaces, line breaks and site names are cleaned off; TBD, 0, Lot and Tract are understood; every answer's street is checked, because the Census sometimes answered with another street; OpenStreetMap's Nominatim is the backup. A spot found only by its street gets an Approximate location notice in its report. A street not found adds nothing and opens the map at its ZIP or town to pick the spot. 211 unit tests, 277 browser checks.

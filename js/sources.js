@@ -286,7 +286,8 @@ const FEMA_FLOOD_LAYER = 28; // "Flood Hazard Zones" in FEMA's National Flood Ha
 // STATIC_BFE is the base flood elevation in feet (how high that flood reaches); FEMA uses -9999 for "none given".
 function parseFloodZone(attributes) {
   const { FLD_ZONE: zone, ZONE_SUBTY: subtype, SFHA_TF: sfhaFlag, STATIC_BFE: bfe } = attributes;
-  const shaded = zone === "X" && String(subtype || "").toUpperCase().includes("0.2 PCT");
+  // FEMA writes "0.2 PCT"; the backup copy writes "0.2 Percent" or "0.2pct". All mean the moderate-risk (shaded) zone X.
+  const shaded = zone === "X" && /0\.2\s*(pct|percent)/i.test(String(subtype || ""));
   const bfeFt = Number(bfe);
   return {
     zone: shaded ? "X (shaded)" : zone,
@@ -495,10 +496,10 @@ function worstOf(values, order) {
 
 // Rules from the NRCS soil interpretations that matter when building on land. Each is rated Not limited / Somewhat limited / Very limited.
 const SOIL_INTERPS = {
-  "ENG - Dwellings Without Basements": "dwellings",
+  "ENG - Dwellings W/O Basements": "dwellings",
   "ENG - Shallow Excavations": "excavations",
   "ENG - Local Roads and Streets": "roads",
-  "ENG - Pond Reservoir Areas": "ponds",
+  "WMS - Pond Reservoir Area": "ponds",
   "ENG - Sewage Lagoons": "lagoons",
 };
 
@@ -521,7 +522,7 @@ function summarizeSoilDetails({ main, flood, horizons, interps }) {
   if (horizons) Object.assign(details, horizons);
   if (interps) {
     details.interps = {};
-    for (const r of interps) if (SOIL_INTERPS[r.rule]) details.interps[SOIL_INTERPS[r.rule]] = r.rating;
+    for (const r of interps) if (SOIL_INTERPS[r.rulename]) details.interps[SOIL_INTERPS[r.rulename]] = r.rating;
   }
   return Object.keys(details).length ? details : null;
 }
@@ -541,8 +542,10 @@ async function lookupSoilDetails(lat, lon) {
     flood: `SELECT DISTINCT m.flodfreqcl AS flood, m.pondfreqcl AS pond FROM comonth m WHERE m.cokey = ${comp}`,
     horizons: `SELECT h.hzdept_r, h.hzdepb_r, h.awc_r, h.claytotal_r, h.sandtotal_r, h.silttotal_r, h.om_r, h.ph1to1h2o_r, h.lep_r, h.ksat_r
       FROM chorizon h WHERE h.cokey = ${comp} ORDER BY h.hzdept_r`,
-    interps: `SELECT ci.mrulename AS rule, ci.interphrc AS rating FROM cointerp ci
-      WHERE ci.cokey = ${comp} AND ci.mrulename IN (${Object.keys(SOIL_INTERPS).map((r) => `'${r}'`).join(", ")})`,
+    // The column is called "rulename" because "rule" is a reserved word here: with it, the service refuses the whole question (HTTP 400).
+    // ruledepth 0 is the overall rating; deeper rows are the reasons behind it.
+    interps: `SELECT ci.mrulename AS rulename, ci.interphrc AS rating FROM cointerp ci
+      WHERE ci.cokey = ${comp} AND ci.ruledepth = 0 AND ci.mrulename IN (${Object.keys(SOIL_INTERPS).map((r) => `'${r}'`).join(", ")})`,
   };
   const names = Object.keys(questions);
   const results = await Promise.allSettled(names.map((name) => sdaRows(questions[name])));
@@ -625,7 +628,8 @@ function summarizeClimate(daily) {
     freezingDaysPerYear: perYear((d) => d.min != null && d.min <= 0),
     daysOver90F: perYear((d) => d.max != null && celsiusToF(d.max) >= 90),
     daysOver100F: perYear((d) => d.max != null && celsiusToF(d.max) >= 100),
-    snowInchesPerYear: round1(days.reduce((sum, d) => sum + (d.snow || 0), 0) / years.length / 2.54),
+    // null when the source has no snowfall at all (the NASA backup), which is not the same as no snow.
+    snowInchesPerYear: days.some((d) => d.snow != null) ? round1(days.reduce((sum, d) => sum + (d.snow || 0), 0) / years.length / 2.54) : null,
     januaryLowF: round1(celsiusToF(monthAverage(0, "min"))),
     julyHighF: round1(celsiusToF(monthAverage(6, "max"))),
   };
@@ -986,8 +990,11 @@ async function lookupPlaces(lat, lon, kinds = PLACE_KINDS.filter((kind) => !kind
 
 // Real driving distance and time between two points, from the free public OSRM demo server.
 // It is meant for light use (a handful of requests per parcel), which is all we do.
-async function routeInfo(fromLat, fromLon, toLat, toLon) {
-  const url = `https://router.project-osrm.org/route/v1/driving/${fromLon},${fromLat};${toLon},${toLat}?overview=false`;
+const OSRM_MAIN = "https://router.project-osrm.org";
+const OSRM_BACKUP = "https://routing.openstreetmap.de/routed-car";   // the same software and roads, run by the German OpenStreetMap group
+const ROUTE_BACKUP_GAP_MS = 1000;
+async function routeInfo(fromLat, fromLon, toLat, toLon, server = OSRM_MAIN) {
+  const url = `${server}/route/v1/driving/${fromLon},${fromLat};${toLon},${toLat}?overview=false`;
   const data = await getJSON(url, {}, 20000);
   if (data.code !== "Ok" || !data.routes || data.routes.length === 0) return null;   // no road route found
   const route = data.routes[0];
@@ -1015,8 +1022,20 @@ async function addRoutes(parcel, airports, onlyMissing = false) {
     jobs.push([(r) => { for (const place of group) { place.driveMin = r.minutes; place.roadMiles = r.miles; } }, group[0].lat, group[0].lon]);
   }
   if (jobs.length === 0) return;
-  const results = await Promise.all(jobs.map(([, lat, lon]) =>
-    routeInfo(parcel.lat, parcel.lon, lat, lon).catch(() => null)));
+  const failed = [];   // the jobs the main server did not answer (a "no road route" answer is null and is not asked again)
+  const results = await Promise.all(jobs.map(([, lat, lon], i) =>
+    routeInfo(parcel.lat, parcel.lon, lat, lon).catch(() => { failed.push(i); return null; })));
+  // The backup server asks for at most one request a second, so these go one at a time. If it fails too, stop asking.
+  let usedBackup = false;
+  for (const [n, i] of failed.sort((a, b) => a - b).entries()) {
+    if (n > 0) await new Promise((resolve) => setTimeout(resolve, ROUTE_BACKUP_GAP_MS));
+    try {
+      results[i] = await routeInfo(parcel.lat, parcel.lon, jobs[i][1], jobs[i][2], OSRM_BACKUP);
+      if (results[i]) usedBackup = true;
+    } catch { break; }
+  }
+  if (usedBackup) noteBackup(parcel.site, "routes", true);
+  else if (!onlyMissing) noteBackup(parcel.site, "routes", false);
   let worked = 0;
   results.forEach((result, i) => { if (result) { jobs[i][0](result); worked += 1; } });
   if (worked === 0) throw new Error("routing service did not answer, so drive times are estimates");
@@ -1144,11 +1163,18 @@ async function lookupTaxRate(stateFips, countyFips, key) {
 
 // Many government maps are served by ArcGIS, which answers a question like "what is at this point or within this distance?".
 // Returns the list of matching features, each with an `attributes` object. An ArcGIS error comes back as a normal reply with an `error` field.
+// On ArcGIS Online (services.arcgis.com, services5.arcgis.com and so on), some maps never answer a request that carries a
+// record limit (`resultRecordCount`), but answer the same request without one in a tenth of a second (checked 2026-12-23;
+// this is what made Public land time out). So there the limit is left off and applied to the reply instead.
 async function arcgisFeatures(url, params, label) {
   const query = new URLSearchParams({ spatialRel: "esriSpatialRelIntersects", inSR: "4326", returnGeometry: "false", f: "json", ...params });
+  const onArcgisOnline = /^https:\/\/services\d*\.arcgis\.com\//.test(url);
+  const limit = onArcgisOnline && Number(query.get("resultRecordCount")) || Infinity;
+  if (onArcgisOnline) query.delete("resultRecordCount");
   const data = await getJSON(`${url}?${query}`, {}, 40000);
   if (data.error) throw new Error(`${label} service error`);
-  return { features: data.features || [], more: Boolean(data.exceededTransferLimit) };
+  const features = data.features || [];
+  return { features: features.slice(0, limit), more: Boolean(data.exceededTransferLimit) || features.length > limit };
 }
 
 // This service joins two tables, so fields can arrive as "Wetlands.WETLAND_TYPE" instead of "WETLAND_TYPE".
@@ -1176,12 +1202,12 @@ function summarizeWetlands(atPoint, nearby, nearbyMore) {
   };
 }
 
-async function lookupWetlands(lat, lon) {
+async function lookupWetlands(lat, lon, url = NWI_URL) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Bad coordinates");
   const base = { geometry: `${lon},${lat}`, geometryType: "esriGeometryPoint", outFields: "*" };
   const [here, near] = await Promise.all([
-    arcgisFeatures(NWI_URL, { ...base, resultRecordCount: "10" }, "Wetlands"),
-    arcgisFeatures(NWI_URL, { ...base, distance: String(WETLAND_NEAR_METERS), units: "esriSRUnit_Meter", resultRecordCount: "100" }, "Wetlands"),
+    arcgisFeatures(url, { ...base, resultRecordCount: "10" }, "Wetlands"),
+    arcgisFeatures(url, { ...base, distance: String(WETLAND_NEAR_METERS), units: "esriSRUnit_Meter", resultRecordCount: "100" }, "Wetlands"),
   ]);
   return summarizeWetlands(here.features, near.features, near.more);
 }
@@ -1741,9 +1767,9 @@ async function lookupMore(parcel, crimeKey, only = null) {
   const jobs = {
     people: () => lookupPeople(tractGeoid, stateFips, countyFips),
     crime: () => lookupCrime(state, county, crimeKey),
-    drought: () => lookupDrought(lat, lon),
+    drought: () => markedBackup(() => lookupDrought(lat, lon), () => backupDrought(lat, lon)),
     weather: () => lookupNws(lat, lon),
-    wind: () => lookupPower(lat, lon),
+    wind: () => markedBackup(() => lookupPower(lat, lon), () => backupWind(lat, lon)),
     facilities: () => lookupEcho(lat, lon),
     disasters: () => lookupDisasters(stateFips, countyFips),
   };
@@ -1939,10 +1965,10 @@ async function lookupTexas(lat, lon, only = null) {
       const { features } = await arcgisFeatures(TWDB_GCD_URL, atPoint(lat, lon, "DistrictName"), "Groundwater districts");
       return { name: features.length ? attr(features[0].attributes, "DistrictName") || null : null };
     },
-    schoolDistrict: async () => {
+    schoolDistrict: () => markedBackup(async () => {
       const { features } = await arcgisFeatures(TLC_SCHOOL_URL, atPoint(lat, lon, "NAME,NAME2"), "School districts");
       return features.length ? { name: attr(features[0].attributes, "NAME") || attr(features[0].attributes, "NAME2") || null } : null;
-    },
+    }, () => backupSchoolDistrict(lat, lon)),
     wells: async () => {
       for (const miles of TX_WELL_RADII_MILES) {
         const params = { ...nearPoint(lat, lon, miles, "WellDepth,AquiferCodeName,WellType", 1000), where: "WellDepth > 0" };
@@ -1979,39 +2005,330 @@ async function lookupTexas(lat, lon, only = null) {
   return out;
 }
 
+/* ---- backup sources, asked when the main one fails or is slow ---- */
+
+// Every address here was checked from the live site on 2026-12-23. Each backup returns the same shape as its main lookup.
+const BACKUP_PATIENCE_MS = 15000;    // how long the main source gets before the backup is asked as well
+const PLACES_PATIENCE_MS = 25000;    // OpenStreetMap searches are normally slower than the rest
+
+// Asks `main`. If it fails, or has not answered after `patienceMs`, asks `backup` too, and the first good answer wins,
+// so a slow main source is still used if it gets there first. Gives { value, usedBackup }; fails only when both fail.
+function withBackup(main, backup, patienceMs = BACKUP_PATIENCE_MS) {
+  return new Promise((resolve, reject) => {
+    let mainError = null, backupError = null, asked = false, timer = null;
+    const failIfBothFailed = () => {
+      if (mainError && backupError) reject(new Error(`${mainError.message} (backup: ${backupError.message})`));
+    };
+    const askBackup = () => {
+      if (asked) return;
+      asked = true;
+      clearTimeout(timer);
+      backup().then((value) => resolve({ value, usedBackup: true }), (error) => { backupError = error; failIfBothFailed(); });
+    };
+    timer = setTimeout(askBackup, patienceMs);
+    main().then(
+      (value) => { clearTimeout(timer); resolve({ value, usedBackup: false }); },
+      (error) => { mainError = error; askBackup(); failIfBothFailed(); });
+  });
+}
+
+// Remembers which parts of a report came from a backup: site.backups is like { flood: true }, by DATA_SOURCES key.
+function noteBackup(site, key, used) {
+  site.backups = { ...site.backups };
+  if (used) site.backups[key] = true; else delete site.backups[key];
+}
+
+async function fromEither(site, key, main, backup, patienceMs = BACKUP_PATIENCE_MS) {
+  const { value, usedBackup } = await withBackup(main, backup, patienceMs);
+  noteBackup(site, key, usedBackup);
+  return value;
+}
+
+const firstAttributes = ({ features }) => (features.length ? features[0].attributes : null);
+
+// County, state and census tract from the FCC. A block number starts with state (2 digits), county (3) and tract (6).
+async function backupCounty(lat, lon) {
+  const data = await getJSON(`https://geo.fcc.gov/api/census/block/find?latitude=${lat}&longitude=${lon}&censusYear=2020&format=json`);
+  const block = data.Block && data.Block.FIPS;
+  if (!block || !data.County || !data.State) throw new Error("No county found");
+  return { county: data.County.name.replace(/ County$/, ""), state: data.State.code, stateFips: block.slice(0, 2), countyFips: block.slice(2, 5), tractGeoid: block.slice(0, 11) };
+}
+
+// Esri's copy of FEMA's map leaves out low-risk and unmapped land. An empty answer could be either one,
+// so it counts as a failure: "no data" is safer than calling a spot low risk.
+const BACKUP_FLOOD_URL = "https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Flood_Hazard_Reduced_Set_gdb/FeatureServer/0/query";
+async function backupFlood(lat, lon) {
+  const zone = firstAttributes(await arcgisFeatures(BACKUP_FLOOD_URL, atPoint(lat, lon, "FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE"), "Backup flood map"));
+  if (!zone) throw new Error("shows no flood zone here, but cannot tell low risk from not mapped");
+  // An empty elevation would turn into 0 feet, so leave it out.
+  return parseFloodZone({ ...zone, STATIC_BFE: zone.STATIC_BFE == null ? -9999 : zone.STATIC_BFE });
+}
+
+// Elevation from Terrain Tiles, a public copy of (in the US) the USGS surveys, kept by Amazon's open data program.
+// The USGS's own second server went down together with its main one on 2026-12-23, so it was no use as a backup.
+// Each tile is a 256 x 256 picture whose colors are heights: meters = red * 256 + green + blue / 256 - 32768.
+const TERRAIN_TILES_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
+const TERRAIN_ZOOM = 15;   // about 4 meters to a pixel in Texas
+
+// Which tile a point is on, and where in that tile's list of colors its pixel starts (4 numbers a pixel: red, green, blue, opacity).
+function terrainPixel(lat, lon) {
+  const tiles = 2 ** TERRAIN_ZOOM;   // tiles across the whole world map
+  const x = (lon + 180) / 360 * tiles;
+  const y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * tiles;   // the usual web map (Mercator) formula
+  const [tileX, tileY] = [Math.floor(x), Math.floor(y)];
+  return { tile: `${TERRAIN_ZOOM}/${tileX}/${tileY}`, index: (Math.floor((y - tileY) * 256) * 256 + Math.floor((x - tileX) * 256)) * 4 };
+}
+
+// Downloads one tile and returns its colors as a plain list of numbers.
+async function readTerrainTile(tile) {
+  const response = await fetch(`${TERRAIN_TILES_URL}${tile}.png`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  // The two options keep the browser from adjusting colors, which would change the heights.
+  const picture = await createImageBitmap(await response.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(picture, 0, 0);
+  return context.getImageData(0, 0, 256, 256).data;
+}
+
+async function backupTerrain(lat, lon) {
+  const d = 60;
+  const pixels = [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]].map(([n, e]) => terrainPixel(...offsetPoint(lat, lon, n, e)));
+  const tiles = new Map();   // all five points are usually on one tile
+  for (const { tile } of pixels) if (!tiles.has(tile)) tiles.set(tile, await readTerrainTile(tile));
+  const [center, ...others] = pixels.map(({ tile, index }) => {
+    const [red, green, blue] = tiles.get(tile).slice(index, index + 3);
+    return (red * 256 + green + blue / 256 - 32768) / 0.3048;   // feet
+  });
+  const steepest = Math.max(...others.map((v) => Math.abs(v - center) * 0.3048 / d * 100));
+  return { elevationFt: Math.round(center * 10) / 10, slopePct: Math.round(steepest * 10) / 10, slopeFacing: slopeFacing(...others, d) };
+}
+
+// Esri's copy of the USDA soil survey: one record per soil map unit, with fewer details than the USDA's own service.
+const BACKUP_SOIL_URL = "https://services5.arcgis.com/7weheFjxuNkGGiZi/arcgis/rest/services/USA_Soils_Map_Units/FeatureServer/0/query";
+async function backupSoilRecord(lat, lon) {
+  return firstAttributes(await arcgisFeatures(BACKUP_SOIL_URL,
+    atPoint(lat, lon, "muname,drclassdcd,engstafdcd,farmlndcl,hydricrating,hydgrpdcd,brockdepmin,flodfreqdcd,engdwobdcd,englrsdcd"), "Backup soil map"));
+}
+async function backupSoil(lat, lon) {
+  const soil = await backupSoilRecord(lat, lon);
+  return soil && { soilName: soil.muname, drainageClass: soil.drclassdcd, septicRating: soil.engstafdcd };
+}
+// The water table is left out on purpose: this copy measures it differently (12 inches where the USDA's service said 48).
+async function backupSoilDetails(lat, lon) {
+  const soil = await backupSoilRecord(lat, lon);
+  return soil && {
+    farmland: soil.farmlndcl || null, hydric: soil.hydricrating || null, hydrologicGroup: soil.hydgrpdcd || null,
+    bedrockDepthIn: soil.brockdepmin == null ? null : Math.round(soil.brockdepmin / 2.54), flooding: soil.flodfreqdcd || null,
+    interps: { dwellings: soil.engdwobdcd, roads: soil.englrsdcd },
+  };
+}
+
+// Ten full years of daily weather from NASA POWER. Its grid is about 50 km wide, so it is rougher than Open-Meteo's.
+async function powerDaily(lat, lon, names) {
+  const lastYear = new Date().getFullYear() - 1;
+  const query = new URLSearchParams({ parameters: names.join(","), community: "RE", longitude: String(lon), latitude: String(lat),
+    start: `${lastYear - 9}0101`, end: `${lastYear}1231`, format: "JSON" });
+  const data = await getJSON(`https://power.larc.nasa.gov/api/temporal/daily/point?${query}`, {}, 60000);
+  const table = data.properties && data.properties.parameter;
+  if (!table || !table[names[0]]) throw new Error("NASA weather service returned no data");
+  const dates = Object.keys(table[names[0]]);   // like "20160101"
+  const values = (name) => dates.map((date) => (table[name][date] > -900 ? table[name][date] : null));   // -999 means missing
+  return { dates, values };
+}
+async function backupRain(lat, lon) {
+  const { values } = await powerDaily(lat, lon, ["PRECTOTCORR"]);
+  const days = values("PRECTOTCORR").filter((v) => v != null);
+  if (days.length < 3000) throw new Error("Not enough weather data");
+  return Math.round(days.reduce((a, b) => a + b, 0) / 25.4 / 10 * 10) / 10;   // millimeters to inches, over ten years
+}
+async function backupClimate(lat, lon) {
+  const { dates, values } = await powerDaily(lat, lon, ["T2M_MIN", "T2M_MAX", "ALLSKY_SFC_SW_DWN"]);
+  return summarizeClimate({
+    time: dates.map((d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`),
+    temperature_2m_min: values("T2M_MIN"), temperature_2m_max: values("T2M_MAX"),
+    snowfall_sum: dates.map(() => null),
+    shortwave_radiation_sum: values("ALLSKY_SFC_SW_DWN").map((v) => (v == null ? null : v * 3.6)),   // kWh to MJ, which summarizeClimate expects
+  });
+}
+
+// A federal copy of the same June 2021 FCC data: layer 4 finds the census block, table 5 lists its internet offers.
+const BACKUP_INTERNET_URL = "https://services.arcgis.com/jIL9msH9OI208GCb/arcgis/rest/services/NBAM_Omnibus_v4b_Living_Atlas_gdb_View/FeatureServer/";
+async function backupInternet(lat, lon) {
+  const block = firstAttributes(await arcgisFeatures(`${BACKUP_INTERNET_URL}4/query`, atPoint(lat, lon, "GEOID"), "Backup internet map"));
+  if (!block || !/^\d{15}$/.test(block.GEOID)) throw new Error("No census block found");
+  const { features } = await arcgisFeatures(`${BACKUP_INTERNET_URL}5/query`,
+    { where: `GEOID='${block.GEOID}' AND ServiceType='C'`, outFields: "ProviderName,TechCode,DownSpeed,UpSpeed" }, "Backup internet map");   // C is consumer service
+  return summarizeInternet(features.map(({ attributes: a }) =>
+    ({ consumer: "1", providername: a.ProviderName, techcode: a.TechCode, maxaddown: a.DownSpeed, maxadup: a.UpSpeed })), block.GEOID);
+}
+
+// The ZIP from the Census map server, then the usual zone file. If that file is the part that fails, the Arbor Day
+// Foundation's copy of the USDA map still gives the whole zone ("8" rather than "8b").
+const BACKUP_ZIP_URL = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/11/query";
+const BACKUP_ZONE_URL = "https://services8.arcgis.com/1WIA3UeOTguiTsKg/arcgis/rest/services/USDS_2023_Plant_Hardiness_Zones_Vector_Tile_From_Pro/FeatureServer/0/query";
+async function backupHardiness(lat, lon) {
+  const area = await arcgisFeatures(BACKUP_ZIP_URL, atPoint(lat, lon, "ZCTA5"), "ZIP map").then(firstAttributes).catch(() => null);
+  const zip = area && /^\d{5}$/.test(area.ZCTA5) ? area.ZCTA5 : null;
+  if (zip) {
+    try { return await fetchHardiness(zip); } catch { /* the zone file failed: use the map below */ }
+  }
+  const zone = firstAttributes(await arcgisFeatures(BACKUP_ZONE_URL, atPoint(lat, lon, "full_zone,trange"), "Backup hardiness map"));
+  if (!zone || !/^\d{1,2}$/.test(zone.full_zone)) throw new Error("No hardiness zone found");
+  return { zone: zone.full_zone, tempRange: zone.trange || null, zip: null, vintage: "2023" };
+}
+
+const BACKUP_WETLANDS_URL = "https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Wetlands/FeatureServer/0/query";
+
+// A second USGS copy of the protected areas map. "Proclamation" areas are left out: those are outer boundaries
+// (of a national forest, for example) that can have private land inside.
+const BACKUP_PUBLIC_LAND_URL = "https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/PADUS_Public_Access/FeatureServer/0/query";
+async function backupPublicLand(lat, lon) {
+  for (const miles of PUBLIC_LAND_RADII_MILES) {
+    const params = { ...atPoint(lat, lon, "Unit_Nm,MngNm_Desc,DesTp_Desc,Pub_Access,GIS_Acres"), where: "Category IN ('Fee','Easement','Designation')", resultRecordCount: "40" };
+    if (miles > 0) Object.assign(params, { distance: String(miles), units: "esriSRUnit_StatuteMile" });
+    const { features } = await arcgisFeatures(BACKUP_PUBLIC_LAND_URL, params, "Backup protected lands");
+    if (features.length) {
+      return { withinMiles: miles, areas: summarizePublicLand(features.map(({ attributes: a }) =>
+        ({ attributes: { Unit_Nm: a.Unit_Nm, Mang_Name: a.MngNm_Desc, Des_Tp: a.DesTp_Desc, Pub_Access: a.Pub_Access, DOCACRES: a.GIS_Acres } }))) };
+    }
+  }
+  return { withinMiles: null, areas: [] };
+}
+
+// Nearby places from Photon, which searches the same OpenStreetMap data and lists the closest first. It knows only a
+// place's main tag and name, so OB-GYNs and pediatricians (found by specialty) cannot be asked for. Kinds it cannot
+// answer are left out, not set to null, so the report says "not looked up" and Refresh data asks again.
+const PHOTON_TAGS = {
+  grocery: ["shop:supermarket"], hardware: ["shop:hardware", "shop:doityourself"], feed: ["shop:agrarian", "shop:farm", "shop:country_store"],
+  vet: ["amenity:veterinary"], elementary: ["amenity:school"], middle: ["amenity:school"], high: ["amenity:school"],
+  fire: ["amenity:fire_station"], police: ["amenity:police"], hospital: ["amenity:hospital"], pharmacy: ["amenity:pharmacy"],
+  childcare: ["amenity:childcare"], preschool: ["amenity:kindergarten"], library: ["amenity:library"], playground: ["leisure:playground"],
+};
+const PHOTON_RADIUS_KM = 120;   // the same as the widest OpenStreetMap search
+async function backupPlaces(lat, lon, kinds) {
+  const replies = new Map();   // the three school kinds share one question
+  const found = {};
+  let lastError = null;
+  for (const kind of kinds) {   // one at a time, to be polite to a free service
+    const tags = PHOTON_TAGS[kind.key];
+    if (!tags && kind.key !== "costco") continue;
+    const url = tags
+      ? `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&radius=${PHOTON_RADIUS_KM}&limit=50${tags.map((tag) => `&osm_tag=${tag}`).join("")}`
+      : `${PHOTON}?q=Costco&lat=${lat}&lon=${lon}&limit=20&osm_tag=shop`;
+    try {
+      if (!replies.has(url)) replies.set(url, await getJSON(url, {}, 15000));
+    } catch (error) {
+      if (lastError) break;   // two failures: the service is down, so stop asking
+      lastError = error;
+      continue;
+    }
+    const features = replies.get(url).features || [];
+    // Turn the reply into the shape OpenStreetMap's own servers use, so the same matching rules apply.
+    const elements = features.map((f) => ({ type: "node", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+      tags: { [f.properties.osm_key]: f.properties.osm_value, name: f.properties.name } }));
+    const best = nearestMatch(elements, kind, lat, lon);
+    const inRange = best && best.miles <= PHOTON_RADIUS_KM / 1.609344;
+    // A full reply with no match means the search was cut short, not that there is none.
+    if (inRange) found[kind.key] = best;
+    else if (features.length < (tags ? 50 : 20) || best) found[kind.key] = null;
+  }
+  if (Object.keys(found).length === 0) throw lastError || new Error("cannot look up these kinds of places");
+  return found;
+}
+
+const BACKUP_DROUGHT_URL = "https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/US_Drought_Intensity_v1/FeatureServer/3/query";
+async function backupDrought(lat, lon) {
+  const { features } = await arcgisFeatures(BACKUP_DROUGHT_URL, atPoint(lat, lon, "dm,ddate"), "Backup drought map");
+  return summarizeDrought(features.map(({ attributes: a }) => ({ attributes: { DM: a.dm, ValidStart: a.ddate } })));
+}
+
+// Average wind and humidity from Open-Meteo, over three years to keep the request small.
+async function backupWind(lat, lon) {
+  const lastYear = new Date().getFullYear() - 1;
+  const query = new URLSearchParams({ latitude: String(lat), longitude: String(lon), start_date: `${lastYear - 2}-01-01`, end_date: `${lastYear}-12-31`,
+    daily: "wind_speed_10m_mean,relative_humidity_2m_mean", wind_speed_unit: "mph", timezone: "auto" });
+  const { daily } = await getJSON(`https://archive-api.open-meteo.com/v1/archive?${query}`, {}, 40000);
+  const mean = (values) => average((values || []).filter((v) => v != null));
+  const wind = daily && mean(daily.wind_speed_10m_mean), humidity = daily && mean(daily.relative_humidity_2m_mean);
+  if (wind == null) throw new Error("Weather service returned no data");
+  return { windMph: round1(wind), humidityPct: humidity == null ? null : Math.round(humidity) };
+}
+
+const BACKUP_SCHOOL_URL = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/School/MapServer/0/query";
+async function backupSchoolDistrict(lat, lon) {
+  const district = firstAttributes(await arcgisFeatures(BACKUP_SCHOOL_URL, atPoint(lat, lon, "NAME"), "Census school districts"));
+  if (!district) throw new Error("No school district found");
+  return { name: district.NAME };
+}
+
+// For the pieces of More conditions and Texas details, the mark goes on the answer itself: { ..., backup: true }.
+async function markedBackup(main, backup) {
+  const { value, usedBackup } = await withBackup(main, backup);
+  return usedBackup && value ? { ...value, backup: true } : value;
+}
+
+// The county tax rate from Census Reporter, which publishes the same Census survey and needs no key.
+async function backupTaxRate(stateFips, countyFips) {
+  const id = `05000US${stateFips}${countyFips}`;
+  const data = await getJSON(`${CENSUS_REPORTER_URL}?table_ids=B25103,B25077&geo_ids=${id}`, {}, 30000);
+  const tables = (data.data || {})[id] || {};
+  const estimate = (table, column) => (tables[table] && tables[table].estimate ? tables[table].estimate[column] : null);
+  // Put the figures in the Census's own layout so parseTaxRate can read them. The survey's last year is in "2020-2024".
+  const year = Number(String((data.release || {}).years || "").slice(-4)) || ACS_YEAR;
+  const name = ((data.geography || {})[id] || {}).name || null;
+  return parseTaxRate([["NAME", "B25103_001E", "B25077_001E"], [name, estimate("B25103", "B25103001"), estimate("B25077", "B25077001")]], year);
+}
+
+// Uses the backup when the Census fails, or when it wants a key you have not given.
+async function countyTaxRate(stateFips, countyFips, key) {
+  let main = null, mainError = null;
+  try { main = await lookupTaxRate(stateFips, countyFips, key); } catch (error) { mainError = error; }
+  if (!mainError && !(main && main.needsKey)) return main;
+  const rate = await backupTaxRate(stateFips, countyFips).catch(() => null);
+  if (rate) return { ...rate, backup: true };
+  if (mainError) throw mainError;
+  return main;
+}
+
 const SOURCE_STEPS = [
-  ["County",   async (p) => { Object.assign(p, await lookupCounty(p.lat, p.lon)); }],
+  ["County",   async (p) => { Object.assign(p, await fromEither(p.site, "county", () => lookupCounty(p.lat, p.lon), () => backupCounty(p.lat, p.lon))); }],
   ["Flood",    async (p) => {
-    const flood = await lookupFloodDetails(p.lat, p.lon);
+    const flood = await fromEither(p.site, "flood", () => lookupFloodDetails(p.lat, p.lon), () => backupFlood(p.lat, p.lon));
     p.site.floodZone = flood ? flood.zone : null;
     p.site.floodSfha = flood ? flood.sfha : null;
     p.site.floodBfeFt = flood ? flood.bfeFt : null;
   }],
-  ["Terrain",  async (p) => { Object.assign(p.site, await lookupTerrain(p.lat, p.lon)); }],
+  ["Terrain",  async (p) => { Object.assign(p.site, await fromEither(p.site, "elevation", () => lookupTerrain(p.lat, p.lon), () => backupTerrain(p.lat, p.lon))); }],
   ["Soil",     async (p) => {
-    const soil = await lookupSoil(p.lat, p.lon);   // null when there is no soil survey here
+    const soil = await fromEither(p.site, "soil", () => lookupSoil(p.lat, p.lon), () => backupSoil(p.lat, p.lon));   // null when there is no soil survey here
     p.site.soilName = soil ? soil.soilName : null;
     p.site.drainageClass = soil ? soil.drainageClass : null;
     p.site.septicRating = soil ? soil.septicRating : null;
   }],
-  ["Soil details", async (p) => { p.site.soilDetails = await lookupSoilDetails(p.lat, p.lon); }],
+  ["Soil details", async (p) => { p.site.soilDetails = await fromEither(p.site, "soilDetails", () => lookupSoilDetails(p.lat, p.lon), () => backupSoilDetails(p.lat, p.lon)); }],
   ["USDA", async (p) => { p.site.usda = await lookupUsda(p.lat, p.lon); }],
-  ["Public land", async (p) => { p.site.publicLand = await lookupPublicLand(p.lat, p.lon); }],
+  ["Public land", async (p) => { p.site.publicLand = await fromEither(p.site, "publicLand", () => lookupPublicLand(p.lat, p.lon), () => backupPublicLand(p.lat, p.lon)); }],
   ["Groundwater", async (p) => { p.site.groundwater = await lookupGroundwater(p.lat, p.lon); }],
-  ["Wetlands", async (p) => { p.site.wetlands = await lookupWetlands(p.lat, p.lon); }],
+  ["Wetlands", async (p) => { p.site.wetlands = await fromEither(p.site, "wetlands", () => lookupWetlands(p.lat, p.lon), () => lookupWetlands(p.lat, p.lon, BACKUP_WETLANDS_URL)); }],
   ["Roads",    async (p) => { p.site.roads = await lookupRoads(p.lat, p.lon); }],
-  ["Climate",  async (p) => { const r = await lookupClimate(p.lat, p.lon); p.site.climate = r.climate; p.site.solar = r.solar; }],
-  ["Rainfall", async (p) => { p.site.annualRainIn = await lookupRain(p.lat, p.lon); }],
+  ["Climate",  async (p) => { const r = await fromEither(p.site, "climate", () => lookupClimate(p.lat, p.lon), () => backupClimate(p.lat, p.lon)); p.site.climate = r.climate; p.site.solar = r.solar; }],
+  ["Rainfall", async (p) => { p.site.annualRainIn = await fromEither(p.site, "rain", () => lookupRain(p.lat, p.lon), () => backupRain(p.lat, p.lon)); }],
   ["Airport",  async (p) => { Object.assign(p.site, nearestAirport(p.lat, p.lon, activeAirports(settings))); }],
-  ["Internet", async (p) => { p.site.internet = await lookupInternet(p.lat, p.lon); }],
+  ["Internet", async (p) => { p.site.internet = await fromEither(p.site, "internet", () => lookupInternet(p.lat, p.lon), () => backupInternet(p.lat, p.lon)); }],
   ["Nearby",   async (p) => {
     // Only the kinds not looked up yet (all of them the first time), so ticking a family stage later asks just for its places.
     const have = p.site.places || {};
     const ask = neededPlaceKinds(settings).filter((kind) => !(kind.key in have));
-    p.site.places = { ...have, ...(await lookupPlaces(p.lat, p.lon, ask)) };
+    const hadBackup = Boolean(p.site.backups && p.site.backups.places);
+    const found = await fromEither(p.site, "places", () => lookupPlaces(p.lat, p.lon, ask), () => backupPlaces(p.lat, p.lon, ask), PLACES_PATIENCE_MS);
+    // Places found by the backup earlier are still in the list, so keep saying so.
+    if (hadBackup && Object.keys(have).length) noteBackup(p.site, "places", true);
+    p.site.places = { ...have, ...found };
   }],
   ["Hazards",  async (p) => { p.site.hazards = await lookupHazards(p.lat, p.lon); }],
-  ["Hardiness", async (p) => { p.site.hardiness = await lookupHardiness(p.lat, p.lon); }],
+  ["Hardiness", async (p) => { p.site.hardiness = await fromEither(p.site, "hardiness", () => lookupHardiness(p.lat, p.lon), () => backupHardiness(p.lat, p.lon)); }],
 ];
 
 /* ---- deciding what to look up: everything, or only what is missing ---- */
@@ -2061,7 +2378,7 @@ function planLookups(parcel, mode, s) {
   const countyAgain = steps.includes("County");
   const routes = everything || failed.includes("Routes") || steps.includes("Nearby") || routesMissing(site);
   const tax = everything || countyAgain || failed.includes("Tax rate") || site.taxRate === undefined
-    || Boolean(site.taxRate && site.taxRate.needsKey && s.censusKey);   // it was waiting for a key, and now there is one
+    || Boolean(site.taxRate && site.taxRate.needsKey);   // saved when a key was the only way; the backup needs none
   const keyNowSet = (name, group) => name === "crime" && Boolean(group.crime && group.crime.needsKey && s.crimeKey);
   let more = everything || countyAgain ? null : missingPieces(site.more, MORE_PIECES, keyNowSet);
   if (Array.isArray(more) && more.length === 0) more = false;
@@ -2121,7 +2438,7 @@ async function lookupAll(parcel, onProgress, mode = "all", plan = planLookups(pa
   if (plan.tax) {
     onProgress("Tax rate", "running");
     try {
-      parcel.site.taxRate = await lookupTaxRate(parcel.stateFips, parcel.countyFips, settings.censusKey);
+      parcel.site.taxRate = await countyTaxRate(parcel.stateFips, parcel.countyFips, settings.censusKey);
       onProgress("Tax rate", "ok");
     } catch (error) {
       fail("Tax rate", error.message);

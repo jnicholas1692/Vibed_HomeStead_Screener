@@ -555,7 +555,7 @@ test("lookupSoilDetails: four questions, results combined, unit conversions, par
     if (query.includes("farmlndcl")) return table(["farmland", "hydric", "hyd_group", "rock_depth_cm", "rock_kind", "water_table_cm"], ["Not prime farmland", "No", "C", "102", "Lithic bedrock", "61"]);
     if (query.includes("flodfreqcl")) return table(["flood", "pond"], ["None", "None"], ["Rare", "Occasional"]);
     if (query.includes("FROM chorizon")) return table(["hzdept_r", "hzdepb_r", "awc_r", "claytotal_r", "sandtotal_r", "silttotal_r", "om_r", "ph1to1h2o_r", "lep_r"], ["0", "25", "0.14", "22", "38", "40", "2", "6.5", "4"]);
-    if (query.includes("cointerp")) return table(["rule", "rating"], ["ENG - Dwellings Without Basements", "Somewhat limited"], ["ENG - Sewage Lagoons", "Very limited"], ["Some Other Rule", "Not limited"]);
+    if (query.includes("cointerp")) return table(["rulename", "rating"], ["ENG - Dwellings W/O Basements", "Somewhat limited"], ["ENG - Sewage Lagoons", "Very limited"], ["Some Other Rule", "Not limited"]);
     throw new Error("unexpected query");
   };
   const fetchFn = async (url, options) => {
