@@ -76,7 +76,7 @@ test("old skill-tree points become criteria: points mean ticked, more points com
 });
 
 test("every other dealbreaker switch triggers at the worst end of its range, and only when on", () => {
-  const s = defaults();
+  const s = defaults(); s.priceTarget = 100000; s.priceMax = 150000;
   for (const key of Object.keys(s.dealbreakers)) s.dealbreakers[key] = true;
   const bad = { county: "Kerr", state: "TX", askingPrice: 200000,
     site: { floodZone: "X", septicRating: "Very limited", slopePct: 25, annualRainIn: 10, airportMiles: 20,
@@ -260,7 +260,7 @@ test("loanPayment: matches the standard formula; zero rate and zero years are ha
 
 test("estimateCosts: monthly pieces add up, septic price follows the soil rating", () => {
   const estimateCosts = app.get("estimateCosts");
-  const s = defaults();
+  const s = defaults(); s.costs.downPayment = 20000;
   const est = plain(estimateCosts({ askingPrice: 100000, site: { septicRating: "Not limited" } }, s));
   assert.equal(est.downPayment, 20000);
   assert.ok(Math.abs(est.monthly.tax - 83.33) < 0.01);                      // 1% of $100,000 a year
@@ -366,7 +366,8 @@ test("every label the report shows has a hover explanation", () => {
 
 // ---- home loan options and USDA ----
 test("home loans: conventional and FHA payments for a $100,000 home with $20,000 down", () => {
-  const est = plain(app.get("estimateCosts")({ askingPrice: 100000, site: {} }, defaults()));
+  const s = defaults(); s.costs.downPayment = 20000;
+  const est = plain(app.get("estimateCosts")({ askingPrice: 100000, site: {} }, s));
   const { conventional: conv, fha } = est.homeLoans;
   assert.equal(conv.downPayment, 20000);
   assert.equal(conv.borrowed, 80000);

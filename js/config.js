@@ -2,7 +2,7 @@
 
 // The version shown in the page footer and the day it was released. Change both with every release,
 // along with "version" in package.json and the README version history (tests/version.test.js checks they agree).
-const APP_VERSION = "2.16.0";
+const APP_VERSION = "2.16.1";
 const APP_UPDATED = "2026-12-23";   // year-month-day
 
 // Where sources.js keeps which map server worked last and which are resting (Clear data erases it too).
@@ -36,7 +36,7 @@ const DEFAULT_SETTINGS = {
   dealbreakers: { flood: true, septic: false, slope: false, rain: false, airport: true, price: false, internet: false,
     groundwater: false, hazards: false, hospital: false, grocery: false, agValuation: false,
     delivery: false, pediatrician: false, childcare: false },
-  priceTarget: 100000, priceMax: 150000,        // full marks at or below target, zero at or above max
+  priceTarget: 200000, priceMax: 300000,        // example numbers: full marks at or below target, zero at or above max
   slopeIdeal: 5, slopeMax: 20,                   // slope in percent
   rainFull: 35, rainZero: 15,                    // average inches of rain per year
   detourFactor: 1.3, avgMph: 55,                 // turns straight-line miles into drive minutes
@@ -55,7 +55,7 @@ const DEFAULT_SETTINGS = {
   censusKey: "",                                 // optional free Census API key for the county tax rate (Census Reporter is used without it)
   // Placeholders for the rough cost estimate. Replace them with real quotes for the area you are searching.
   costs: {
-    downPayment: 20000,                            // cash down payment in dollars (used for every loan below, never more than the price)
+    downPayment: 10000,                            // example number: cash down payment in dollars (used for every loan below, never more than the price)
     ratePct: 7.5, years: 20,                       // land loan terms; 0 years means you pay cash
     // 30-year home loan placeholders. Rates change daily; Freddie Mac's weekly average for a conventional 30-year loan
     // was 7.32% on October 22, 2026. The FHA rate is a guess (often a little lower), so replace both with a lender's quote.

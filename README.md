@@ -1,6 +1,6 @@
 # Homestead Land Screener
 
-**It began purely as an experiment in directing AI to build a working project. It has become a tool my family needs, to help us find a potential home where we can put down roots.** I set the goals and test the results; an AI assistant (Claude) writes the code.
+**It began purely as an experiment in directing AI to build a working project. It has grown into a practical tool for screening rural land.** I set the goals and test the results; an AI assistant (Claude) writes the code.
 
 **Live site:** https://jnicholas1692.github.io/Vibed_HomeStead_Screener/
 
@@ -12,9 +12,9 @@ It is a plain website: HTML, CSS and JavaScript with no build step and no server
 
 ## About this project
 
-What was once purely an experiment turned into something we needed. I started it to see how far a working tool can get when the person in charge directs the work instead of writing the code. Then it became part of my family's search for a potential home, a place to put down roots.
+I started it to see how far a working tool can get when the person in charge directs the work instead of writing the code. It then grew into something useful for real land screening.
 
-We are looking for about 10 acres in central Texas. The questions the tool answers are the ones we have to ask about each property: whether it floods, whether the soil will take a septic system, how far the hospital and the schools are, and what it might cost each month. That raised the bar for the project, because a wrong answer now matters to us.
+The questions the tool answers are the ones a buyer has to ask about each property: whether it floods, whether the soil will take a septic system, how far the hospital and the schools are, and what it might cost each month. A wrong answer matters when the purchase is this large, which sets a high bar for the project.
 
 How the work is divided:
 
@@ -29,7 +29,7 @@ The project's history is part of the exercise, and you can read it here:
 - [`CLAUDE.md`](CLAUDE.md) is the brief the AI reads at the start of each session: the rules it must follow and what earlier sessions learned.
 - The [version history](#version-history) below and the commits show how it grew, one request at a time.
 
-It is still a learning project, not a finished product or professional advice, even though we rely on it to narrow our search.
+It is still a learning project, not a finished product or professional advice.
 
 - The data comes from free public sources and can be wrong, out of date or missing. Treat every result as a starting point and check it with the county, the surveyor, the lender and the agencies named in each report section before you rely on it.
 - Some of those free services are slow, busy or change without notice, so a lookup that fails today may work tomorrow.
@@ -163,6 +163,7 @@ Add `--headed` to watch the browser. Passing tests cannot prove a real service s
 - **v2.0.2** The main page links to the GitHub repository
 - **v2.1.0** Hover explanations on every data point and Settings option; hunting removed; a Texas details section (parcel record, groundwater district, school district, wells, pipelines, oil and gas, Edwards zone) shown only for Texas parcels; a More local conditions section (county profile, drought, weather alerts, wind, facilities); report grouped into collapsible categories. 133 unit tests.
 - **v2.2.0** A Get a free Census API key link right under the key box in Settings; the page footer shows the version and the date of the last update. 136 unit tests.
+- **v2.16.1** Neutral wording in the documentation, and new example numbers for the default price range and down payment
 - **v2.16.0** Reports fill in sooner when the free map servers are slow: the tax rate, more local conditions and Texas details now start as soon as the county is known instead of after nearby places, roads and drive times, and road access asks the Census roads too when OpenStreetMap has not answered in 25 seconds (those say less about road surfaces). 232 unit tests, 304 browser checks.
 - **v2.15.1** The note on the elevation backup now says how far off it can be. At 8 Texas test spots its elevation was up to 8 ft off and its slope usually within 3 points, but a steep spot showed 12% where the USGS said 27%, so check the slope before relying on it. 229 unit tests, 304 browser checks.
 - **v2.15.0** Backup sources: when a main data service fails or is slow, 17 parts of the report now try a second source (flood zone, elevation, soil, rain, climate, internet, nearby places, drive times, public land, wetlands, hardiness zone, county, tax rate, drought, wind and the Texas school district), and the report says which parts came from one and how it differs. Public land no longer times out: the app's own request was making the map service hang. The soil ratings for homes, roads, ponds, excavations and lagoons load for the first time; the request had always been refused. The county tax rate no longer needs a Census key. 229 unit tests, 304 browser checks.

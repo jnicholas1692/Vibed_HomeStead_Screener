@@ -2,7 +2,7 @@
 
 > DRAFT SKELETON. Rewrite every section in your own words before publishing.
 > Items marked **[YOUR CALL]** are decisions only you can state.
-> Last updated for v2.16.0.
+> Last updated for v2.16.1.
 
 ## 1. Problem
 
@@ -11,7 +11,7 @@ Buying rural land means checking the same things for every listing: flood risk, 
 
 ## 2. Users
 
-- **Primary:** one buyer (the author) comparing 10 to 30 candidate parcels while searching for about 10 acres within 2 hours of a major airport.
+- **Primary:** a buyer comparing 10 to 30 candidate rural parcels.
 - **Secondary:** anyone searching anywhere in the US who is willing to set their own criteria.
 - **Not a user:** surveyors, lenders and county staff. This tool does not replace them.
 
@@ -69,7 +69,7 @@ Buying rural land means checking the same things for every listing: flood risk, 
 | R32 | Name defaults to the address | The Name box follows the address until the person types their own name; leaving the name blank saves the address as the name | `feature/address-suggest` |
 | R33 | Edit a parcel | An Edit button in the report opens the Add window filled in with the parcel's name, address, coordinates, acres and price; saving updates the list, score and cost; changing the coordinates clears the looked-up data and fetches it again; closing without saving returns to the report unchanged | `feature/edit-and-order` |
 | R34 | Report section order | Settings has Up and Down buttons for the 11 middle sections of the report (the score and factors stay first, the data sources and notes stay last); the order is saved in the browser, applies to the report and printout, and sections missing from a saved order are added at the end | `feature/edit-and-order` |
-| R35 | Down payment in dollars | Settings has a cash down payment in dollars (default $20,000) in place of the old percent; it is never more than the price; saved percents from older versions are converted once using the price target | `feature/loans-usda` |
+| R35 | Down payment in dollars | Settings has a cash down payment in dollars (default $10,000, an example number) in place of the old percent; it is never more than the price; saved percents from older versions are converted once using the price target | `feature/loans-usda` |
 | R36 | Asking price in the list | The parcel list shows the asking price right after the parcel name | `feature/loans-usda` |
 | R37 | 30-year FHA and conventional loans | The cost section compares your land loan with a conventional and an FHA 30-year loan at the same price: down payment (raised to the loan's minimum of 3% or 3.5% and flagged), amount borrowed, rate, principal and interest, mortgage insurance (PMI under 20% down; FHA 1.75% upfront added to the loan plus a yearly premium for 11 years at 10% down or more, otherwise for the whole loan), tax and insurance, and monthly total; it says bare land cannot be financed this way and flags an FHA loan above the national limit floor | `feature/loans-usda` |
 | R38 | USDA loan area | A Yes or No in the list, the report and the compare table: Yes when the point is outside every ineligible area on USDA Rural Development's single family housing eligibility map; the report says income limits and a home purchase still apply | `feature/loans-usda` |
@@ -131,7 +131,7 @@ You tick the criteria that matter to you in Settings, and every ticked criterion
 
 Default: septic, airport, price, internet, slope and rain are ticked (the six factors the old skill tree scored); flood risk, groundwater depth, natural hazard rating, hospital drive and grocery drive are available but unticked. The flood dealbreaker stays on by default.
 
-- Each criterion maps to 0 to 100 between a "full marks" value and a "zero" value (for example price: full marks at or below $100,000, zero at or above $150,000). Fixed scales: septic Not limited 100, Somewhat limited 60, Very limited 15; flood zone X 100, shaded X 50, high risk 0; FEMA overall rating Very Low 100 down to Very High 0 in steps of 25.
+- Each criterion maps to 0 to 100 between a "full marks" value and a "zero" value (for example price: full marks at or below $200,000, zero at or above $300,000). Fixed scales: septic Not limited 100, Somewhat limited 60, Very limited 15; flood zone X 100, shaded X 50, high risk 0; FEMA overall rating Very Low 100 down to Very High 0 in steps of 25.
 - The total is the plain average of the ticked criteria that have data.
 - Missing data removes the criterion from the average; it never counts as zero.
 - Recommended ranges per land use (in `LAND_USES`, config.js) are screening rules of thumb, not standards: for example cropland is best under about 3% slope and poor above 12%, a home site is fine to about 8% and hard above 25%, and a residential home with remote work wants the FCC's 100 Mbps broadband benchmark. They change nothing until applied.

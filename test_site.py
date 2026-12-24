@@ -476,7 +476,7 @@ def test_settings(b):
     page.click("#btn-reset-criteria")
     check("Reset to defaults closes Settings", not page.is_visible("#dlg-criteria"))
     open_settings(page, "scoring")
-    check("Reset to defaults restores the price target", page.input_value("input[data-path=priceTarget]") == "100000")
+    check("Reset to defaults restores the price target", page.input_value("input[data-path=priceTarget]") == "200000")
     page.click("#tab-costs")
     check("Reset to defaults keeps the Census key", page.input_value("#c-census-key") == FAKE_CENSUS_KEY)
     close_dialog(page, "dlg-criteria")

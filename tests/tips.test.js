@@ -34,7 +34,7 @@ test("every report section and fixed button named in the page has a hover explan
 test("the septic tip explains the scores, and factor tips use the current ranges", () => {
   const tip = app.get("glossaryTip")("Septic suitability");
   assert.match(tip, /100/); assert.match(tip, /60/); assert.match(tip, /15/);
-  assert.match(app.get("glossaryTip")("Price"), /\$100,000/);   // the default full-marks price
+  assert.match(app.get("glossaryTip")("Price"), /\$200,000/);   // the default full-marks price
   assert.match(app.get("glossaryTip")("Airport distance"), /75 minutes/);
 });
 
