@@ -1,12 +1,11 @@
 # Homestead Land Screener — project brief for Claude Code
 
-Owner: Jason Nicholas. Current version: **v2.16.0**. Read this first, then `README.md` (features, data sources, version history) and `SPEC.md` (numbered requirements R1–R89, scoring rules, architecture).
+Owner: Jason Nicholas. Current version: **v2.16.1**. Read this first, then `README.md` (features, data sources, version history) and `SPEC.md` (numbered requirements R1–R89, scoring rules, architecture).
 
 ## What it is
-A browser-only static site that scores rural land parcels from free public data. The first buyer (the owner) is looking for about 10 acres in central Texas within 2 hours of the San Antonio or Austin airports, but it works anywhere in the US. No backend, no accounts, no API keys, no build step. Data is saved in the browser (localStorage).
+A browser-only static site that scores rural land parcels from free public data. The example user is a buyer comparing rural parcels; it works anywhere in the US. No backend, no accounts, no API keys, no build step. Data is saved in the browser (localStorage).
 
 ## Where things live
-- Local folder (Windows): `C:\Dev\AI Vibe Coded\Vibed_HomeStead_Screener`
 - Repo: https://github.com/jnicholas1692/Vibed_HomeStead_Screener
 - Live site (GitHub Pages): https://jnicholas1692.github.io/Vibed_HomeStead_Screener/
 - The main page links to the repo ("a personal test of AI-assisted development").
